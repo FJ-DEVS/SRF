@@ -173,8 +173,8 @@ const crmPages = [
   { path: '/crm/orders', element: <CrmOrders /> }
 ];
 
-// Read-only reports. Consolidation, leaderboard and outstandings are the
-// admin's own pages, which hide their admin-only controls for an investor.
+// Read-only reports. Consolidation and the leaderboard are the admin's own
+// pages, which hide their admin-only controls for an investor.
 const investorPages = [
   { path: '/investor/dashboard', element: <InvestorOverview /> },
   { path: '/investor/categories', element: <InvestorCategories /> },
@@ -185,7 +185,6 @@ const investorPages = [
   { path: '/investor/customers/view', element: <InvestorCustomerView /> },
   { path: '/investor/consolidation', element: <Consolidation /> },
   { path: '/investor/leaderboard', element: <SchemaLeaderboard /> },
-  { path: '/investor/outstandings', element: <Outstandings /> },
   { path: '/investor/non-moving', element: <NonMovingStock /> }
 ];
 

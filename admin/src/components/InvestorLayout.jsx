@@ -10,7 +10,6 @@ import {
   UserCircle,
   BarChart3,
   Trophy,
-  WalletCards,
   Hourglass,
   LogOut,
   MoreHorizontal,
@@ -24,7 +23,6 @@ const menuItems = [
   { path: '/investor/customers', icon: UserCircle, label: 'Customers' },
   { path: '/investor/consolidation', icon: BarChart3, label: 'Consolidation' },
   { path: '/investor/leaderboard', icon: Trophy, label: 'Leaderboard' },
-  { path: '/investor/outstandings', icon: WalletCards, label: 'Outstandings' },
   { path: '/investor/non-moving', icon: Hourglass, label: 'Non-moving Stock' }
 ];
 
