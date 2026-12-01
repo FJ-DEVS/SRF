@@ -24,6 +24,15 @@ const isConfigured = Boolean(
 const withProtocol = (url = '') => (/^https?:\/\//i.test(url) ? url : `https://${url}`);
 const trimSlash = (url = '') => url.replace(/\/+$/, '');
 
+// The endpoint is the region origin ("https://blr1.digitaloceanspaces.com").
+// The bucket URL copied from the DO panel ("https://<bucket>.blr1...") is
+// accepted too — the SDK adds the bucket itself, so it is stripped here.
+const regionEndpoint = (() => {
+  const url = trimSlash(withProtocol(DO_SPACES_ENDPOINT || ''));
+  if (!DO_SPACES_BUCKET) return url;
+  return url.replace(new RegExp(`^(https?://)${DO_SPACES_BUCKET.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.`, 'i'), '$1');
+})();
+
 // Spaces regions look like "blr1" in "https://blr1.digitaloceanspaces.com"
 const regionFromEndpoint = (endpoint = '') => {
   const match = withProtocol(endpoint).match(/^https?:\/\/([^.]+)\./i);
@@ -33,15 +42,37 @@ const regionFromEndpoint = (endpoint = '') => {
 let client = null;
 if (isConfigured) {
   client = new S3Client({
-    endpoint: withProtocol(DO_SPACES_ENDPOINT),
-    region: regionFromEndpoint(DO_SPACES_ENDPOINT),
+    endpoint: regionEndpoint,
+    region: regionFromEndpoint(regionEndpoint),
     forcePathStyle: false,
     credentials: {
       accessKeyId: DO_SPACES_KEY,
       secretAccessKey: DO_SPACES_SECRET
-    }
+    },
+    // SDK v3.729+ adds CRC32 checksum headers to every PutObject by default,
+    // which S3-compatible stores such as Spaces can reject. Only send them
+    // when an operation actually requires one.
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
+    // Fail fast with a JSON error instead of hanging until the platform's
+    // gateway times out (which reaches the browser as a bare network error)
+    requestHandler: { connectionTimeout: 10000, requestTimeout: 45000 },
+    maxAttempts: 2
   });
 }
+
+// Spaces error bodies often carry only a <Code>, which the SDK turns into the
+// message "UnknownError". Give the admin something they can act on.
+const describeError = (error) => {
+  const code = error?.Code || error?.name;
+  const status = error?.$metadata?.httpStatusCode;
+  const message = error?.message && error.message !== 'UnknownError' ? error.message : '';
+  if (code === 'TimeoutError' || error?.code === 'ETIMEDOUT') {
+    return 'File storage did not respond in time. Please try again.';
+  }
+  const parts = [message || code || 'Unknown storage error', status && `HTTP ${status}`].filter(Boolean);
+  return `File storage error: ${parts.join(' — ')}`;
+};
 
 const sanitiseName = (name = 'file') =>
   name.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(-80) || 'file';
@@ -50,7 +81,7 @@ const sanitiseName = (name = 'file') =>
 const publicUrl = (key) => {
   const base = DO_SPACES_CDN_ENDPOINT
     ? trimSlash(withProtocol(DO_SPACES_CDN_ENDPOINT))
-    : `${trimSlash(withProtocol(DO_SPACES_ENDPOINT))}/${DO_SPACES_BUCKET}`;
+    : `${regionEndpoint.replace(/^(https?:\/\/)/i, `$1${DO_SPACES_BUCKET}.`)}`;
   return `${base}/${key}`;
 };
 
@@ -65,13 +96,18 @@ const uploadFile = async (file, folder = '') => {
     .filter(Boolean)
     .join('/');
 
-  await client.send(new PutObjectCommand({
-    Bucket: DO_SPACES_BUCKET,
-    Key: key,
-    Body: file.buffer,
-    ContentType: file.mimetype,
-    ACL: 'public-read'
-  }));
+  try {
+    await client.send(new PutObjectCommand({
+      Bucket: DO_SPACES_BUCKET,
+      Key: key,
+      Body: file.buffer,
+      ContentType: file.mimetype,
+      ACL: 'public-read'
+    }));
+  } catch (error) {
+    console.error('Spaces upload failed:', error);
+    throw new Error(describeError(error));
+  }
 
   return { url: publicUrl(key), key, name: file.originalname };
 };

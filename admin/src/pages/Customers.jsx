@@ -267,7 +267,14 @@ const Customers = () => {
         setFormData((prev) => ({ ...prev, gstCertificate: response.data.data }));
       }
     } catch (error) {
-      showAlert('Upload Failed', error.response?.data?.message || 'Could not upload the certificate', 'error');
+      // Say what actually went wrong: the server's reason, its status code
+      // when it sent no JSON (gateway error), or that it was never reached
+      const status = error.response?.status;
+      const reason = error.response?.data?.message
+        || (status === 413 && 'The file is too large for the server.')
+        || (status && `Server responded with HTTP ${status}.`)
+        || (error.code === 'ECONNABORTED' ? 'The upload timed out.' : 'Could not reach the server. Check your connection and try again.');
+      showAlert('Upload Failed', `Could not upload the certificate. ${reason}`, 'error');
     } finally {
       setCertUploading(false);
     }
