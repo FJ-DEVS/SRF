@@ -40,6 +40,10 @@ router.get('/stats', roleAuth('admin', 'accounts', 'investor'), orderController.
 // Billed sales by category, salesman or customer — the investor dashboard's charts
 router.get('/stats/sales-breakdown', reportAuthMiddleware, categorySalesController.getSalesBreakdown);
 router.get('/stats/customer-categories', reportAuthMiddleware, categorySalesController.getCustomerCategories);
+// Today / this week / this month per category, over the top of those charts
+router.get('/stats/sales-snapshot', reportAuthMiddleware, categorySalesController.getSalesSnapshot);
+// Each category's and each salesman's sales target for a month, and how much is reached
+router.get('/stats/sales-targets', reportAuthMiddleware, categorySalesController.getSalesTargets);
 
 // Consolidation report - Admin and investor
 router.get('/consolidation', reportAuthMiddleware, orderController.getConsolidationReport);
@@ -48,6 +52,8 @@ router.get('/consolidation/salesmen', reportAuthMiddleware, orderController.getS
 // The mobile app's customer graphs: what each of a salesman's assigned
 // customers buys, category by category (before /salesman/:id)
 router.get('/salesman/customer-categories', roleAuth('salesman'), categorySalesController.getCustomerCategories);
+// The signed-in salesman's own sales targets for a month, per category (before /salesman/:id)
+router.get('/salesman/sales-targets', roleAuth('salesman'), categorySalesController.getSalesTargets);
 
 // App list/detail (same controller rules as GET / and GET /:id for role
 // salesman; customers see only the orders they placed themselves)

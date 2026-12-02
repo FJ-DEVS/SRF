@@ -64,7 +64,9 @@ const customerOf = (order) =>
     : null;
 
 // Every billed line and every returned line in the window:
-//   [{ month, category, customer, qty, returned }]
+//   [{ month, at, category, customer, qty, returned }]
+// `at` is when the line counts: the bill date (the order date for orders
+// billed before the bill date was kept), or the day a return was recorded.
 // A returned line carries a negative qty and returned: true.
 //   itemIds     — only orders holding any of these items are read (the lines
 //                 of other items still come back, so filter by category)
@@ -104,23 +106,25 @@ const soldLines = async ({ start, end, itemIds = null, customerIds = null, custo
 
   const lines = [];
   for (const order of sells) {
-    const month = monthKey(order.billedAt || order.createdAt);
+    const at = order.billedAt || order.createdAt;
+    const month = monthKey(at);
     const customer = customerOf(order);
     for (const line of order.items) {
       const qty = line.quantity || 0;
       if (qty <= 0) continue;
-      lines.push({ month, category: line.item?.category || '', customer, qty, returned: false });
+      lines.push({ month, at, category: line.item?.category || '', customer, qty, returned: false });
     }
   }
   for (const ret of returns) {
     // Only returns of a sale that is counted
     if (ret.returnOf?.type !== 'sell order' || !BILLED_STATUSES.includes(ret.returnOf.status)) continue;
-    const month = monthKey(ret.createdAt);
+    const at = ret.createdAt;
+    const month = monthKey(at);
     const customer = customerOf(ret);
     for (const line of ret.items) {
       const qty = line.quantity || 0;
       if (qty <= 0) continue;
-      lines.push({ month, category: line.item?.category || '', customer, qty: -qty, returned: true });
+      lines.push({ month, at, category: line.item?.category || '', customer, qty: -qty, returned: true });
     }
   }
   return lines;

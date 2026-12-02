@@ -166,6 +166,275 @@ exports.getSalesBreakdown = async (req, res) => {
   }
 };
 
+// Day boundaries for the snapshot are India's, whatever zone the server runs in
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const istToday = () => {
+  const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' })
+    .format(new Date())
+    .split('-')
+    .map(Number);
+  return { y, m, d };
+};
+// Midnight in India on that calendar day (days may run past the month's
+// ends — Date.UTC carries them over)
+const istMidnight = (y, m, d) => new Date(Date.UTC(y, m - 1, d) - IST_OFFSET_MS);
+const ymd = ({ y, m, d }) => {
+  const at = new Date(Date.UTC(y, m - 1, d));
+  return at.toISOString().slice(0, 10);
+};
+
+// GET /orders/stats/sales-snapshot — admin, investor
+//   salesman=<id>|unassigned   only that salesman's assigned customers;
+//                              left out, every salesman together
+// Net pieces per category for today, this week (Monday on) and this month,
+// counted as the monthly graphs count them: billed sales less completed
+// returns, on the day they were billed / came back.
+// Rows: { name, today, week, month } — every category, then any category no
+// longer on the list that still sold something; totals: the same three sums.
+exports.getSalesSnapshot = async (req, res) => {
+  try {
+    const salesmanParam = typeof req.query.salesman === 'string' ? req.query.salesman : '';
+    if (salesmanParam && salesmanParam !== UNASSIGNED && !isId(salesmanParam)) {
+      return res.status(400).json({ success: false, message: 'Invalid salesman' });
+    }
+
+    const { y, m, d } = istToday();
+    const mondayOffset = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+    const periods = [
+      { key: 'today', label: 'Today', from: { y, m, d } },
+      { key: 'week', label: 'This week', from: { y, m, d: d - mondayOffset } },
+      { key: 'month', label: 'This month', from: { y, m, d: 1 } }
+    ].map((p) => ({ ...p, start: istMidnight(p.from.y, p.from.m, p.from.d), from: ymd(p.from) }));
+    const start = new Date(Math.min(...periods.map((p) => p.start.getTime())));
+    const end = istMidnight(y, m, d + 1);
+
+    const [categories, salesmen] = await Promise.all([
+      Category.find().select('name').sort({ createdAt: 1, _id: 1 }).lean(),
+      Salesman.find().select('name').lean()
+    ]);
+    const salesmanIds = new Set(salesmen.map((s) => String(s._id)));
+
+    let salesman = null;
+    let customerIds = null;
+    if (salesmanParam === UNASSIGNED) {
+      salesman = { id: UNASSIGNED, name: 'No assigned salesman' };
+    } else if (salesmanParam) {
+      const found = salesmen.find((s) => String(s._id) === salesmanParam);
+      if (!found) return res.status(404).json({ success: false, message: 'Salesman not found' });
+      salesman = { id: salesmanParam, name: found.name };
+      customerIds = (await Customer.find({ assignedSalesman: salesmanParam }).select('_id').lean()).map((c) => c._id);
+    }
+
+    let lines = [];
+    if (!customerIds || customerIds.length) {
+      lines = await soldLines({
+        start,
+        end,
+        customerIds,
+        customerFields: salesman?.id === UNASSIGNED ? 'assignedSalesman' : null
+      });
+      if (salesman?.id === UNASSIGNED) {
+        lines = lines.filter((line) => {
+          const id = line.customer?.assignedSalesman ? String(line.customer.assignedSalesman) : null;
+          return !id || !salesmanIds.has(id);
+        });
+      }
+    }
+
+    const blank = (name) => ({ name, today: 0, week: 0, month: 0 });
+    const rows = new Map(categories.map((c) => [c.name, blank(c.name)]));
+    const totals = blank(null);
+    for (const line of lines) {
+      if (!rows.has(line.category)) rows.set(line.category, blank(line.category));
+      const row = rows.get(line.category);
+      for (const p of periods) {
+        if (line.at >= p.start && line.at < end) {
+          row[p.key] += line.qty;
+          totals[p.key] += line.qty;
+        }
+      }
+    }
+    const known = new Set(categories.map((c) => c.name));
+    const out = [...rows.values()].filter((r) => known.has(r.name) || r.today || r.week || r.month);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        periods: periods.map(({ key, label, from }) => ({ key, label, from, to: ymd({ y, m, d }) })),
+        rows: out,
+        totals: { today: totals.today, week: totals.week, month: totals.month },
+        salesman
+      }
+    });
+  } catch (error) {
+    console.error('Get sales snapshot error:', error);
+    res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+};
+
+const MONTH_PARAM = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const keyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+// A target row: the month before's net sales plus the growth percent — none
+// when the category has no growth set or nothing was sold the month before
+// (the same rule as the dashboard's dotted target run)
+const targetRow = (extra, before, sold, growth) => {
+  const raw = growth != null && before > 0 ? Math.round(before * (1 + growth / 100)) : null;
+  const target = raw > 0 ? raw : null;
+  return { ...extra, growth, before, sold, target, reached: target ? Math.round((sold / target) * 100) : null };
+};
+// The rows' targets added up, and what was sold against them — only rows
+// with a target count, so a category without one neither helps nor hurts
+const summed = (rows) => {
+  const aimed = rows.filter((r) => r.target);
+  const target = aimed.reduce((sum, r) => sum + r.target, 0);
+  const sold = aimed.reduce((sum, r) => sum + r.sold, 0);
+  const before = aimed.reduce((sum, r) => sum + r.before, 0);
+  return { before, sold, target: target || null, reached: target ? Math.round((sold / target) * 100) : null };
+};
+const byTarget = (a, b) => (b.target || 0) - (a.target || 0) || b.sold - a.sold || String(a.name).localeCompare(String(b.name));
+
+// GET /orders/stats/sales-targets — admin, investor
+//   month=YYYY-MM              the month the targets are for; this month when
+//                              left out (later months are cut back to it)
+//   salesman=<id>|unassigned   only that salesman
+// Each category's target for the month is the month before's net sales (as
+// the monthly charts count them) plus the category's growth percent. The
+// same rule gives every salesman a target per category, from their own
+// assigned customers' sales; a salesman's whole target is those added up.
+//   month, before: { key, label }    running: the month is not over yet
+//   pace: share of the month gone (0–1) while it runs — where a bar "should"
+//         be today — else null; day, days: today's date and the month's
+//         length (India), while it runs
+//   categories: [{ name, growth, before, sold, target, reached }]
+//   total: the categories' targets added up, with what was sold against them
+//   salesmen: [{ id, name, unassigned?, before, sold, target, reached,
+//                categories: [...] }]
+// GET /orders/salesman/sales-targets — a salesman, in the mobile app: always
+// their own targets, whatever `salesman` says
+exports.getSalesTargets = async (req, res) => {
+  try {
+    const salesmanParam = req.user?.role === 'salesman'
+      ? String(req.user.id)
+      : typeof req.query.salesman === 'string' ? req.query.salesman : '';
+    if (salesmanParam && salesmanParam !== UNASSIGNED && !isId(salesmanParam)) {
+      return res.status(400).json({ success: false, message: 'Invalid salesman' });
+    }
+
+    const now = new Date();
+    const thisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const asked = MONTH_PARAM.exec(typeof req.query.month === 'string' ? req.query.month : '');
+    let target = asked ? new Date(Number(asked[1]), Number(asked[2]) - 1, 1) : thisMonth;
+    if (target > thisMonth) target = thisMonth;
+    const before = new Date(target.getFullYear(), target.getMonth() - 1, 1);
+    const { months, start, end } = monthWindow(null, keyOf(before), keyOf(target));
+
+    const [categories, salesmen] = await Promise.all([
+      Category.find().select('name growthTarget').sort({ createdAt: 1, _id: 1 }).lean(),
+      Salesman.find().select('name').sort({ name: 1 }).collation({ locale: 'en', strength: 2 }).lean()
+    ]);
+    const salesmanById = new Map(salesmen.map((s) => [String(s._id), s]));
+    const growthOf = new Map(categories.map((c) => [c.name, c.growthTarget ?? null]));
+
+    let only = null;
+    if (salesmanParam === UNASSIGNED) only = UNASSIGNED;
+    else if (salesmanParam) {
+      if (!salesmanById.has(salesmanParam)) return res.status(404).json({ success: false, message: 'Salesman not found' });
+      only = salesmanParam;
+    }
+
+    let customerIds = null;
+    if (only && only !== UNASSIGNED) {
+      customerIds = (await Customer.find({ assignedSalesman: only }).select('_id').lean()).map((c) => c._id);
+    }
+    const lines = customerIds && customerIds.length === 0
+      ? []
+      : await soldLines({ start, end, customerIds, customerFields: 'assignedSalesman' });
+
+    const salesmanOf = (line) => {
+      const id = line.customer?.assignedSalesman ? String(line.customer.assignedSalesman) : null;
+      return id && salesmanById.has(id) ? id : UNASSIGNED;
+    };
+    // [before, sold] per category — company-wide, and per salesman
+    const [beforeKey, monthKeyOut] = months.map((m) => m.key);
+    const company = new Map();
+    const perSalesman = new Map();
+    const bump = (map, category, line) => {
+      if (!map.has(category)) map.set(category, [0, 0]);
+      const cell = map.get(category);
+      if (line.month === beforeKey) cell[0] += line.qty;
+      else if (line.month === monthKeyOut) cell[1] += line.qty;
+    };
+    for (const line of lines) {
+      const sid = salesmanOf(line);
+      if (only && sid !== only) continue;
+      bump(company, line.category, line);
+      if (!perSalesman.has(sid)) perSalesman.set(sid, new Map());
+      bump(perSalesman.get(sid), line.category, line);
+    }
+
+    // Every category with a growth set is listed, sold or not; others only
+    // when something moved
+    const rowsOf = (map) => {
+      const names = new Set([...categories.filter((c) => c.growthTarget != null).map((c) => c.name), ...map.keys()]);
+      return [...names]
+        .map((name) => {
+          const [b, s] = map.get(name) || [0, 0];
+          return targetRow({ name }, b, s, growthOf.get(name) ?? null);
+        })
+        .filter((r) => r.target || r.before || r.sold)
+        .sort(byTarget);
+    };
+
+    const categoryRows = rowsOf(company);
+    const people = only
+      ? [only]
+      : [...salesmen.map((s) => String(s._id)), ...(perSalesman.has(UNASSIGNED) ? [UNASSIGNED] : [])];
+    const salesmanRows = people
+      .map((id) => {
+        const cats = rowsOf(perSalesman.get(id) || new Map());
+        return {
+          id,
+          name: id === UNASSIGNED ? 'No assigned salesman' : salesmanById.get(id).name,
+          ...(id === UNASSIGNED ? { unassigned: true } : {}),
+          ...summed(cats),
+          categories: cats
+        };
+      })
+      .sort(byTarget);
+
+    // How far into the month India is — where a bar should be by today
+    const running = keyOf(target) === keyOf(thisMonth);
+    let pace = null;
+    let day = null;
+    let days = null;
+    if (running) {
+      const { y, m, d } = istToday();
+      days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      day = Math.min(d, days);
+      pace = day / days;
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        month: { key: months[1].key, label: months[1].label },
+        before: { key: months[0].key, label: months[0].label },
+        running,
+        pace,
+        day,
+        days,
+        categories: categoryRows,
+        total: summed(categoryRows),
+        salesmen: salesmanRows
+      }
+    });
+  } catch (error) {
+    console.error('Get sales targets error:', error);
+    res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+};
+
 const PAGE_SIZE = 10;
 const MAX_PAGE_SIZE = 50;
 // A whole list at once, for a PDF of every customer
