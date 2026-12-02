@@ -24,14 +24,16 @@ const handleUpload = (req, res, next) =>
   });
 
 // Last-resort guard: answer with JSON (and the step that stalled) before the
-// platform gateway turns a slow upload into a bare 504
+// platform gateway turns a slow upload into a bare 504.
+// Not a 504 itself: Cloudflare, in front of App Platform, replaces any origin
+// 502/504 with its own error page, so the message would never reach the admin.
 const UPLOAD_DEADLINE_MS = 25000;
 const uploadDeadline = (req, res, next) => {
   req.uploadStage = 'receiving the file';
   const timer = setTimeout(() => {
     if (res.headersSent) return;
     console.error(`Upload timed out while ${req.uploadStage}`);
-    res.status(504).json({ success: false, message: `Upload timed out while ${req.uploadStage}.` });
+    res.status(503).json({ success: false, message: `Upload timed out while ${req.uploadStage}.` });
   }, UPLOAD_DEADLINE_MS);
   res.on('finish', () => clearTimeout(timer));
   res.on('close', () => clearTimeout(timer));
