@@ -56,6 +56,19 @@ const s3 = isConfigured
   })
   : null;
 
+// Say at startup which storage uploads go to (never the key or secret)
+if (isConfigured) {
+  console.log('File storage: DigitalOcean Spaces', {
+    endpoint: regionEndpoint,
+    bucket: DO_SPACES_BUCKET,
+    cdn: DO_SPACES_CDN_ENDPOINT || '(none — origin URL)',
+    folder: DO_SPACES_FOLDER || '(none)'
+  });
+} else {
+  const missing = ['DO_SPACES_KEY', 'DO_SPACES_SECRET', 'DO_SPACES_ENDPOINT', 'DO_SPACES_BUCKET'].filter((name) => !process.env[name]);
+  console.warn(`File storage: NOT configured — missing ${missing.join(', ')}`);
+}
+
 const sanitiseName = (name = 'file') =>
   name.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(-80) || 'file';
 

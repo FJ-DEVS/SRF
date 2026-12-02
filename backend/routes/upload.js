@@ -40,7 +40,19 @@ const uploadDeadline = (req, res, next) => {
   next();
 };
 
-router.post('/', authMiddleware, uploadDeadline, handleUpload, uploadController.uploadFile);
+// Log every upload as it arrives and how it ended, so the runtime logs show
+// whether a failing upload reaches this server at all
+const logUpload = (req, res, next) => {
+  const started = Date.now();
+  console.log(`Upload request received: ${req.headers['content-length'] || '?'} bytes`);
+  res.on('finish', () => console.log(`Upload request answered ${res.statusCode} in ${Date.now() - started}ms`));
+  res.on('close', () => {
+    if (!res.writableFinished) console.warn(`Upload request closed before an answer after ${Date.now() - started}ms`);
+  });
+  next();
+};
+
+router.post('/', logUpload, authMiddleware, uploadDeadline, handleUpload, uploadController.uploadFile);
 router.delete('/', authMiddleware, uploadController.deleteFile);
 
 module.exports = router;
