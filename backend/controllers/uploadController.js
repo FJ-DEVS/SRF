@@ -19,11 +19,14 @@ exports.uploadFile = async (req, res) => {
     const ALLOWED_FOLDERS = ['gst-certificates'];
     const folder = ALLOWED_FOLDERS.includes(req.body.folder) ? req.body.folder : 'misc';
 
+    req.uploadStage = 'saving it to file storage';
     const stored = await spaces.uploadFile(req.file, folder);
+    if (res.headersSent) return; // the deadline already answered
 
     res.status(201).json({ success: true, message: 'File uploaded successfully', data: stored });
   } catch (error) {
     console.error('Upload file error:', error);
+    if (res.headersSent) return;
     res.status(500).json({ success: false, message: error.message || 'Internal server error' });
   }
 };

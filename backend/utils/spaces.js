@@ -56,8 +56,9 @@ if (isConfigured) {
     responseChecksumValidation: 'WHEN_REQUIRED',
     // Fail fast with a JSON error instead of hanging until the platform's
     // gateway times out (which reaches the browser as a bare network error)
-    requestHandler: { connectionTimeout: 10000, requestTimeout: 45000 },
-    maxAttempts: 2
+    // Kept well under the platform gateway's own limit (it answers 504 first)
+    requestHandler: { connectionTimeout: 5000, requestTimeout: 20000 },
+    maxAttempts: 1
   });
 }
 
@@ -67,8 +68,9 @@ const describeError = (error) => {
   const code = error?.Code || error?.name;
   const status = error?.$metadata?.httpStatusCode;
   const message = error?.message && error.message !== 'UnknownError' ? error.message : '';
-  if (code === 'TimeoutError' || error?.code === 'ETIMEDOUT') {
-    return 'File storage did not respond in time. Please try again.';
+  if (code === 'TimeoutError' || /ETIMEDOUT|ECONNREFUSED|ENOTFOUND|EAI_AGAIN/.test(error?.code || '')) {
+    const host = regionEndpoint.replace(/^https?:\/\//i, '');
+    return `File storage at ${host} could not be reached (${error?.code || code}). Check DO_SPACES_ENDPOINT.`;
   }
   const parts = [message || code || 'Unknown storage error', status && `HTTP ${status}`].filter(Boolean);
   return `File storage error: ${parts.join(' — ')}`;
@@ -84,6 +86,10 @@ const publicUrl = (key) => {
     : `${regionEndpoint.replace(/^(https?:\/\/)/i, `$1${DO_SPACES_BUCKET}.`)}`;
   return `${base}/${key}`;
 };
+
+// The SDK's socket timeout does not cover a server that accepts the body and
+// never answers, so the whole call is capped here
+const UPLOAD_TIMEOUT_MS = 15000;
 
 // Uploads a buffer and returns { url, key, name }
 const uploadFile = async (file, folder = '') => {
@@ -103,9 +109,13 @@ const uploadFile = async (file, folder = '') => {
       Body: file.buffer,
       ContentType: file.mimetype,
       ACL: 'public-read'
-    }));
+    }), { abortSignal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
   } catch (error) {
     console.error('Spaces upload failed:', error);
+    if (error?.name === 'AbortError' || error?.name === 'TimeoutError') {
+      const host = regionEndpoint.replace(/^https?:\/\//i, '');
+      throw new Error(`File storage at ${host} did not respond within ${UPLOAD_TIMEOUT_MS / 1000}s. Check the DO_SPACES_* settings.`);
+    }
     throw new Error(describeError(error));
   }
 

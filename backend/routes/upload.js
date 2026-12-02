@@ -23,7 +23,22 @@ const handleUpload = (req, res, next) =>
     res.status(400).json({ success: false, message });
   });
 
-router.post('/', authMiddleware, handleUpload, uploadController.uploadFile);
+// Last-resort guard: answer with JSON (and the step that stalled) before the
+// platform gateway turns a slow upload into a bare 504
+const UPLOAD_DEADLINE_MS = 25000;
+const uploadDeadline = (req, res, next) => {
+  req.uploadStage = 'receiving the file';
+  const timer = setTimeout(() => {
+    if (res.headersSent) return;
+    console.error(`Upload timed out while ${req.uploadStage}`);
+    res.status(504).json({ success: false, message: `Upload timed out while ${req.uploadStage}.` });
+  }, UPLOAD_DEADLINE_MS);
+  res.on('finish', () => clearTimeout(timer));
+  res.on('close', () => clearTimeout(timer));
+  next();
+};
+
+router.post('/', authMiddleware, uploadDeadline, handleUpload, uploadController.uploadFile);
 router.delete('/', authMiddleware, uploadController.deleteFile);
 
 module.exports = router;
