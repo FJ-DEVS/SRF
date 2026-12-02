@@ -7,6 +7,8 @@ import BreakdownReport from '../../components/investor/BreakdownReport';
 import CustomerCategoryCards from '../../components/investor/CustomerCategoryCards';
 import StockRatioReport from '../../components/investor/StockRatioReport';
 import InventoryReport from '../../components/investor/InventoryReport';
+import SalesSnapshot, { useSalesSnapshot, snapshotPdfTable } from '../../components/investor/SalesSnapshot';
+import TargetProgress from '../../components/investor/TargetProgress';
 import { RangeSelect, StatTiles, FilterRow } from '../../components/investor/InvestorBits';
 import { useMonths, useSalesBreakdown, num, toSeries, periodText, UNASSIGNED_ID } from '../../components/investor/salesReport';
 import { categoryLabel } from '../../utils/categorySales';
@@ -181,11 +183,13 @@ export const InvestorSalesmen = () => {
   const report = useSalesBreakdown({ by: 'salesman', months });
   const { data } = report;
   const top = busiest(data, (r) => r.id === UNASSIGNED_ID);
+  const snapshot = useSalesSnapshot();
   const range = <RangeSelect months={months} onChange={setMonths} />;
 
   return (
     <div className="srf-page">
       <PageHeader title="Salesman Sales" subtitle={`${BASIS}. Each customer counts for the salesman assigned to them.`} />
+      <SalesSnapshot snapshot={snapshot} who="all salesmen together" />
       <FilterRow>{range}</FilterRow>
       {data && (
         <StatTiles
@@ -203,11 +207,13 @@ export const InvestorSalesmen = () => {
         title="Salesman sales by month"
         subtitle="One line per salesman, all categories together. Click one for their categories and customers."
         noun="salesman"
+        pdfLead={[snapshotPdfTable(snapshot.data)]}
         storageKey="investor.salesmen.selection"
         onOpen={(row) => open.salesman(row.raw)}
         tableTitle="Every salesman"
         rangeControl={range}
       />
+      <TargetProgress onOpenSalesman={open.salesman} />
     </div>
   );
 };
@@ -219,6 +225,7 @@ export const InvestorSalesmanView = () => {
   const open = useOpeners(months);
   const byCategory = useSalesBreakdown({ by: 'category', salesman, months });
   const byCustomer = useSalesBreakdown({ by: 'customer', salesman, months });
+  const snapshot = useSalesSnapshot(salesman);
   const [salesmen, setSalesmen] = useState([]);
   const range = <RangeSelect months={months} onChange={setMonths} />;
 
@@ -244,6 +251,7 @@ export const InvestorSalesmanView = () => {
       <PageHeader title={name} subtitle={`Salesman · ${BASIS.toLowerCase()} · their assigned customers`}>
         <BackButton />
       </PageHeader>
+      <SalesSnapshot snapshot={snapshot} who={name} />
       <FilterRow>
         <label className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -272,6 +280,7 @@ export const InvestorSalesmanView = () => {
               ]}
             />
           )}
+          {salesman && <TargetProgress key={salesman} salesman={salesman} who={name} />}
           <BreakdownReport
             report={byCategory}
             months={months}
@@ -279,6 +288,7 @@ export const InvestorSalesmanView = () => {
             subtitle={`What ${name}'s customers buy, category by category`}
             pdfTitle={`${name} — category-wise sales`}
             pdfContext={[`Salesman: ${name}`]}
+            pdfLead={[snapshotPdfTable(snapshot.data)]}
             noun="category"
             onOpen={(row) => open.category(row.raw)}
             tableTitle="Sales per category"
@@ -291,6 +301,7 @@ export const InvestorSalesmanView = () => {
             subtitle={`${name}'s customers — the busiest are drawn first`}
             pdfTitle={`${name} — customer-wise sales`}
             pdfContext={[`Salesman: ${name}`]}
+            pdfLead={[snapshotPdfTable(snapshot.data)]}
             noun="customer"
             onOpen={(row) => open.customer(row.raw)}
             tableTitle="Sales per customer"

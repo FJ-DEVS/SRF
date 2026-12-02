@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import api from '../utils/api';
 import PageHeader from '../components/PageHeader';
+import DailyStock from '../components/DailyStock';
 import { RangeSelect, FilterRow } from '../components/investor/InvestorBits';
-import { periodQuery, periodText, num } from '../components/investor/salesReport';
+import { currentPeriod, periodQuery, periodText, num } from '../components/investor/salesReport';
 import { categoryLabel } from '../utils/categorySales';
 import { Boxes, RotateCcw, Target } from 'lucide-react';
 
@@ -176,7 +177,8 @@ const TargetEditor = ({ target, onSaved }) => {
 };
 
 const ClosingStock = () => {
-  const [period, setPeriod] = useState('m12');
+  const [view, setView] = useState('daily');
+  const [period, setPeriod] = useState(currentPeriod);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -222,8 +224,32 @@ const ClosingStock = () => {
     <div className="srf-page">
       <PageHeader
         title="Closing Stock"
-        subtitle="Each category's stock at the end of each month — set against the month's sales for the sale : stock ratio on the investor dashboard"
+        subtitle={
+          view === 'daily'
+            ? "Every item's stock as a day closed — pick a day, set it against another, and find where a figure went wrong"
+            : "Each category's stock at the end of each month — set against the month's sales for the sale : stock ratio on the investor dashboard"
+        }
       />
+      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[13px] font-medium" role="tablist">
+        {[
+          ['daily', 'Stock on a date'],
+          ['month', 'Month end']
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            onClick={() => setView(key)}
+            className={`rounded-md px-3.5 py-1.5 ${view === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === 'daily' && <DailyStock />}
+      {view === 'month' && (
+      <>
       <FilterRow>
         <RangeSelect months={period} onChange={setPeriod} />
         {data && <TargetEditor target={data.target} onSaved={(target) => setData((d) => ({ ...d, target }))} />}
@@ -295,6 +321,8 @@ const ClosingStock = () => {
             <p className="px-5 py-8 text-center text-[13px] text-slate-400">No categories yet.</p>
           )}
         </div>
+      )}
+      </>
       )}
     </div>
   );

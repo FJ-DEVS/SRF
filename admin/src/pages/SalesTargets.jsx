@@ -3,6 +3,7 @@ import api from '../utils/api';
 import PageHeader from '../components/PageHeader';
 import { num, targetFor, thisMonthKey } from '../components/investor/salesReport';
 import { categoryLabel } from '../utils/categorySales';
+import TargetProgress from '../components/investor/TargetProgress';
 import { TrendingUp } from 'lucide-react';
 
 // Each category's monthly sales growth target. A month's target is the month
@@ -111,7 +112,9 @@ const SalesTargets = () => {
           Set 10% on a category that sold 2,500 pieces last month and this month&rsquo;s target is 2,750. Next month the
           target moves on from what this month really sells. The investor dashboard draws each target as a dotted line
           from last month&rsquo;s point, on the company&rsquo;s category chart and on every salesman&rsquo;s and
-          customer&rsquo;s. Leave a category blank for no target.
+          customer&rsquo;s, with the target written beside it. Each salesman gets the same % on their own customers&rsquo;
+          sales, category by category; the progress bars below show how much of every target is reached. Leave a
+          category blank for no target.
         </p>
       </div>
 
@@ -185,6 +188,9 @@ const SalesTargets = () => {
           {categories.length === 0 && <p className="px-5 py-8 text-center text-[13px] text-slate-400">No categories yet.</p>}
         </div>
       )}
+
+      {/* Keyed on the growth figures, so a changed % reloads the progress */}
+      {categories && <TargetProgress key={categories.map((c) => c.growthTarget ?? '').join('|')} />}
     </div>
   );
 };

@@ -1,34 +1,46 @@
 import React from 'react';
 import { CalendarRange } from 'lucide-react';
-import { RANGE_LABELS } from '../../utils/categorySales';
-import { fyChoices } from '../../utils/financialYear';
+import { fyChoices, fyOf } from '../../utils/financialYear';
 
-// The period select every investor report shares: the last few months, or a
-// financial year or one of its quarters (Q1 Apr – Jun … Q4 Jan – Mar)
-export const RangeSelect = ({ months, onChange }) => (
-  <label className="flex items-center gap-2">
-    <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-      <CalendarRange className="h-3.5 w-3.5" /> Period
-    </span>
-    <select value={months} onChange={(e) => onChange(e.target.value)} aria-label="Period to show" className="max-w-[260px]">
-      <optgroup label="Recent">
-        {Object.entries(RANGE_LABELS).map(([value, label]) => (
-          <option key={value} value={`m${value}`}>Last {label}</option>
+// The period select every investor report shares: a financial year, then the
+// whole of it or one quarter (Q1 Apr – Jun … Q4 Jan – Mar). `months` is the
+// period string — fy2026 or fy2026q1; anything else shows this year.
+export const RangeSelect = ({ months, onChange }) => {
+  const match = /^fy(\d{4})(?:q([1-4]))?$/.exec(months || '');
+  const fy = match ? Number(match[1]) : fyOf();
+  const q = match?.[2] || '';
+  const years = fyChoices();
+  const year = years.find((y) => y.fy === fy) || { fy, label: `FY ${fy}`, quarters: [] };
+  const choices = years.some((y) => y.fy === fy) ? years : [year, ...years];
+  // A new year keeps the quarter picked when that quarter has begun
+  const pickYear = (next) => {
+    const nextYear = choices.find((y) => y.fy === Number(next));
+    const keep = q && nextYear?.quarters.some((qt) => String(qt.q) === q);
+    onChange(`fy${next}${keep ? `q${q}` : ''}`);
+  };
+  return (
+    <div className="flex items-center gap-2">
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <CalendarRange className="h-3.5 w-3.5" /> Period
+      </span>
+      <select value={fy} onChange={(e) => pickYear(e.target.value)} aria-label="Financial year">
+        {choices.map((y) => (
+          <option key={y.fy} value={y.fy}>
+            {y.label}
+          </option>
         ))}
-      </optgroup>
-      {fyChoices().map((fy) => (
-        <optgroup key={fy.fy} label={fy.label}>
-          <option value={`fy${fy.fy}`}>{fy.label} — full year</option>
-          {fy.quarters.map((qt) => (
-            <option key={qt.q} value={`fy${fy.fy}q${qt.q}`}>
-              {qt.label} {fy.label} ({qt.span})
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
-  </label>
-);
+      </select>
+      <select value={q} onChange={(e) => onChange(`fy${fy}${e.target.value ? `q${e.target.value}` : ''}`)} aria-label="Quarter">
+        <option value="">Full year</option>
+        {year.quarters.map((qt) => (
+          <option key={qt.q} value={qt.q}>
+            {qt.label} ({qt.span})
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+};
 
 // A row of headline figures: [{ label, value, hint? }]
 export const StatTiles = ({ tiles }) => (

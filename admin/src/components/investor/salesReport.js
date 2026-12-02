@@ -2,19 +2,25 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../utils/api';
 import { RANGE_LABELS, categoryId, categoryLabel } from '../../utils/categorySales';
-import { QUARTERS, fyLabel, fyRange, quarterRange } from '../../utils/financialYear';
+import { QUARTERS, fyLabel, fyOf, fyRange, quarterRange } from '../../utils/financialYear';
 
 export const UNASSIGNED_ID = 'unassigned';
 const PERIOD_KEY = 'investor.period';
-const DEFAULT_PERIOD = 'm12';
 
 // A period is one of:
-//   m3 | m6 | m12 | m24   the last N months, this one included
 //   fy2026                 a whole financial year (April 2026 – March 2027)
 //   fy2026q1               one quarter of it (see utils/financialYear.js)
+//   m3 | m6 | m12 | m24   the last N months — no longer offered; older links
+//                          and remembered choices open this year instead
 const PERIOD_RE = /^(?:m(3|6|12|24)|fy(\d{4})(?:q([1-4]))?)$/;
 
+// This financial year, so far
+export const currentPeriod = () => `fy${fyOf()}`;
+const DEFAULT_PERIOD = currentPeriod();
+
 export const isPeriod = (p) => typeof p === 'string' && PERIOD_RE.test(p);
+// A period the picker offers: a financial year or one of its quarters
+const isFyPeriod = (p) => isPeriod(p) && p.startsWith('fy');
 
 const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
@@ -37,7 +43,7 @@ export const periodText = (period) => {
 const storedPeriod = () => {
   try {
     const p = localStorage.getItem(PERIOD_KEY);
-    return isPeriod(p) ? p : DEFAULT_PERIOD;
+    return isFyPeriod(p) ? p : DEFAULT_PERIOD;
   } catch {
     return DEFAULT_PERIOD;
   }
@@ -48,7 +54,7 @@ const storedPeriod = () => {
 export const useMonths = () => {
   const [params, setParams] = useSearchParams();
   const fromUrl = params.get('period') || (params.get('months') ? `m${params.get('months')}` : null);
-  const period = isPeriod(fromUrl) ? fromUrl : storedPeriod();
+  const period = isFyPeriod(fromUrl) ? fromUrl : storedPeriod();
   const setPeriod = (value) => {
     try {
       localStorage.setItem(PERIOD_KEY, value);

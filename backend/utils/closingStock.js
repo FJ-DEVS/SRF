@@ -2,6 +2,7 @@ const Item = require('../models/Item');
 const Order = require('../models/Order');
 const Category = require('../models/Category');
 const ClosingStock = require('../models/ClosingStock');
+const DailyStock = require('../models/DailyStock');
 const { buildReorderContext, computeReorderRow } = require('./reorder');
 
 // Closing stock: what each category had on hand when a month ended.
@@ -113,15 +114,52 @@ const snapshotClosingStock = async (now = new Date()) => {
   return { month, categories: ops.length };
 };
 
+// "YYYY-MM-DD" of a moment, in Indian time
+const istDayKey = (date = new Date()) => new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+
+// The current stock of every item: [{ item, name, category, quantity }]
+const currentItemStock = async () => {
+  const items = await Item.find().select('name category quantity').sort({ name: 1 }).lean();
+  return items.map((i) => ({ item: i._id, name: i.name || '', category: i.category || '', quantity: i.quantity || 0 }));
+};
+
+// Write today's figure for every item (overwriting the last one taken today)
+const snapshotDailyStock = async (now = new Date()) => {
+  const date = istDayKey(now);
+  const items = await currentItemStock();
+  await DailyStock.updateOne({ date }, { $set: { takenAt: now, items }, $setOnInsert: { date } }, { upsert: true });
+  return { date, items: items.length };
+};
+
+// Milliseconds from `now` to 23:58 Indian time — today's, or tomorrow's once
+// that has passed — when one last daily snapshot is taken before the day ends
+const msToNightSnapshot = (now = new Date()) => {
+  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+  const target = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 23, 58) - IST_OFFSET_MS;
+  const ms = target - now.getTime();
+  return ms > 60 * 1000 ? ms : ms + 24 * 60 * 60 * 1000;
+};
+
 let timer = null;
+let nightTimer = null;
 const startClosingStockSnapshots = () => {
   if (timer) return;
-  const run = () =>
+  const run = () => {
     snapshotClosingStock().catch((error) => console.error('Closing stock snapshot error:', error));
+    snapshotDailyStock().catch((error) => console.error('Daily stock snapshot error:', error));
+  };
   run();
   timer = setInterval(run, SNAPSHOT_EVERY_MS);
   // Never the reason the process stays up
   if (timer.unref) timer.unref();
+  const night = () => {
+    nightTimer = setTimeout(() => {
+      run();
+      night();
+    }, msToNightSnapshot());
+    if (nightTimer.unref) nightTimer.unref();
+  };
+  night();
 };
 
 module.exports = {
@@ -132,5 +170,9 @@ module.exports = {
   reorderByCategory,
   idleStockByCategory,
   snapshotClosingStock,
+  istDayKey,
+  currentItemStock,
+  snapshotDailyStock,
+  msToNightSnapshot,
   startClosingStockSnapshots
 };

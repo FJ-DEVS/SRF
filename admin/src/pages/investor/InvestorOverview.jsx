@@ -6,6 +6,7 @@ import ChartFrame from '../../components/ChartFrame';
 import BreakdownReport from '../../components/investor/BreakdownReport';
 import StockRatioReport from '../../components/investor/StockRatioReport';
 import InventoryReport from '../../components/investor/InventoryReport';
+import TargetProgress from '../../components/investor/TargetProgress';
 import { RangeSelect, FilterRow } from '../../components/investor/InvestorBits';
 import { useMonths, useSalesBreakdown, num } from '../../components/investor/salesReport';
 import PdfButton from '../../components/PdfButton';
@@ -208,6 +209,7 @@ const InvestorOverview = () => {
         table={false}
         rangeControl={range}
       />
+      <TargetProgress onOpenSalesman={(id) => navigate(`/investor/salesmen/view?salesman=${encodeURIComponent(id)}&period=${months}`)} />
       <StockRatioReport
         sales={byCategory}
         months={months}

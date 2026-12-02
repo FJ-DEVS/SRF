@@ -168,7 +168,7 @@ const addTable = (doc, table, startY) => {
 //   details: [string]    extra lines under it — filters, period, totals
 //   element              a chart (or any block) to draw as a picture
 //   tables: [{ title?, head: [[...]], body: [[...]], foot?: [[...]] }
-//            | { title?, html: <table> }]
+//            | { title?, html: <table> }]   lead: true puts one above the picture
 //   orientation          'landscape' (default) or 'portrait'
 export const downloadReportPdf = async ({ title, subtitle, details = [], element = null, tables = [], orientation }) => {
   const widest = Math.max(0, ...tables.map((t) => t.head?.[0]?.length || t.html?.rows?.[0]?.cells?.length || 0));
@@ -181,11 +181,16 @@ export const downloadReportPdf = async ({ title, subtitle, details = [], element
   const downloadedAt = stamp();
   let y = header(doc, { title, subtitle, details }, downloadedAt);
 
-  // With tables to follow, the picture takes at most half the page
-  const hasTables = tables.some((t) => t.html || t.body?.length);
+  // Tables marked `lead` go first, above the picture; with tables to follow,
+  // the picture takes at most half the page
+  const hasRows = (t) => t.html || t.body?.length;
+  for (const table of tables) {
+    if (table.lead && hasRows(table)) y = addTable(doc, table, y);
+  }
+  const hasTables = tables.some((t) => !t.lead && hasRows(t));
   if (element) y = addCanvas(doc, await captureElement(element), y, hasTables ? 0.5 : 1);
   for (const table of tables) {
-    if (table.html || table.body?.length) y = addTable(doc, table, y);
+    if (!table.lead && hasRows(table)) y = addTable(doc, table, y);
   }
 
   // Footer on every page, so a loose page still says what and when

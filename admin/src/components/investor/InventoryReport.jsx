@@ -17,7 +17,17 @@ import { num, periodText, useClosingStock } from './salesReport';
 
 // Outer to inner — the order of the legend
 const PARTS = ['reorder', 'stock', 'sold'];
-const COLORS = { sold: '#2a78d6', reorder: '#eda100', stock: '#64748b' };
+// Amber, teal and violet: far apart for colour-blind readers too. COLORS is
+// the solid shade (legend, figures); FILLS the bar, a gradient that ends in
+// that shade, where the figure sits.
+const COLORS = { sold: '#6d28d9', reorder: '#f59e0b', stock: '#0f766e' };
+const FILLS = {
+  reorder: 'linear-gradient(90deg, #fde68a 0%, #fbbf24 60%, #f59e0b 100%)',
+  stock: 'linear-gradient(90deg, #2dd4bf 0%, #14b8a6 45%, #0f766e 100%)',
+  sold: 'linear-gradient(90deg, #a78bfa 0%, #7c3aed 55%, #6d28d9 100%)'
+};
+// A thin white ring keeps each bar apart from the one it sits in
+const RING = '0 0 0 1.5px rgba(255,255,255,.95)';
 const LABELS = { sold: 'Sales', reorder: 'Reorder level', stock: 'Stock' };
 const MAX_ROWS = 8;
 const DEFAULT_ROWS = 4;
@@ -97,15 +107,15 @@ const NestedBar = ({ parts, scale, width }) => {
     <div className={`relative min-w-0 overflow-hidden ${compact ? 'h-7' : 'h-8'}`}>
       {reorderPx > 0 && (
         <div
-          className="absolute inset-y-0 left-0 rounded-[3px]"
-          style={{ width: reorderPx, backgroundColor: COLORS.reorder }}
+          className="absolute inset-y-0 left-0 rounded-[4px]"
+          style={{ width: reorderPx, background: FILLS.reorder }}
           title={`${LABELS.reorder}: ${num(parts.reorder)}`}
         />
       )}
       {stockPx > 0 && (
         <div
-          className="absolute left-0 flex items-center justify-end rounded-[2px] pr-1.5 text-[12px] font-semibold tabular-nums text-white"
-          style={{ top: '14%', height: '72%', width: stockPx, backgroundColor: COLORS.stock }}
+          className="absolute left-0 flex items-center justify-end rounded-[3px] pr-1.5 text-[12px] font-semibold tabular-nums text-white"
+          style={{ top: '14%', height: '72%', width: stockPx, background: FILLS.stock, boxShadow: RING }}
           title={`${LABELS.stock}: ${num(parts.stock)}`}
         >
           {stockInside ? num(parts.stock) : ''}
@@ -113,8 +123,8 @@ const NestedBar = ({ parts, scale, width }) => {
       )}
       {soldPx > 0 && (
         <div
-          className="absolute left-0 flex items-center justify-end rounded-[2px] pr-1.5 text-[11px] font-semibold tabular-nums text-white"
-          style={{ top: '30%', height: '40%', width: soldPx, backgroundColor: COLORS.sold }}
+          className="absolute left-0 flex items-center justify-end rounded-[3px] pr-1.5 text-[11px] font-semibold tabular-nums text-white"
+          style={{ top: '30%', height: '40%', width: soldPx, background: FILLS.sold, boxShadow: RING }}
           title={`${LABELS.sold}: ${num(parts.sold)}`}
         >
           {soldInside ? num(parts.sold) : ''}
@@ -301,7 +311,7 @@ const InventoryReport = ({ sales, months, rangeControl = null, onOpen = null, st
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-slate-600">
               {PARTS.map((k) => (
                 <span key={k} className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: COLORS[k] }} />
+                  <span className="h-2.5 w-2.5 rounded-sm" style={{ background: FILLS[k] }} />
                   {LABELS[k]}
                 </span>
               ))}

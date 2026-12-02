@@ -64,9 +64,10 @@ const ChartTooltip = ({ active, payload, label, series, hoveredId, clickable, fo
 //   target:          { value, label } — a dashed level line, e.g. a goal
 //   detail(line, i): a small line under a figure in the tooltip
 //   note(i):         a footnote for the hovered month
-// A series may carry target: { index, value } — drawn as a dotted run in its
-// colour from its own figure the month before up to `value` at `index`, with
-// a ring at the target, so the real line can be seen beating or missing it.
+// A series may carry target: { index, value, label? } — drawn as a dotted run
+// in its colour from its own figure the month before up to `value` at
+// `index`, with a ring at the target, so the real line can be seen beating or
+// missing it. `label` is written beside the ring.
 const MonthlyLinesChart = ({
   months,
   series,
@@ -192,8 +193,11 @@ const MonthlyLinesChart = ({
               target, ringed at the target */}
           {lines
             .filter((l) => l.target)
-            .map((l) => {
+            .map((l, _, targeted) => {
               const dim = hoveredId && hoveredId !== l.id;
+              // The target written beside its ring — for every line while
+              // few have one, else for the line under the pointer
+              const labelled = l.target.label && (hoveredId ? hoveredId === l.id : targeted.length <= 3);
               return (
                 <Line
                   key={`t${l.slot}`}
@@ -211,16 +215,33 @@ const MonthlyLinesChart = ({
                   activeDot={false}
                   dot={(p) =>
                     p.index === l.target.index ? (
-                      <circle
-                        key={`td${l.slot}`}
-                        cx={p.cx}
-                        cy={p.cy}
-                        r={5}
-                        fill="#ffffff"
-                        stroke={l.color}
-                        strokeWidth={2}
-                        strokeOpacity={dim ? 0.2 : 1}
-                      />
+                      <g key={`td${l.slot}`}>
+                        <circle
+                          cx={p.cx}
+                          cy={p.cy}
+                          r={5}
+                          fill="#ffffff"
+                          stroke={l.color}
+                          strokeWidth={2}
+                          strokeOpacity={dim ? 0.2 : 1}
+                        />
+                        {labelled && (
+                          <text
+                            x={p.cx - 8}
+                            y={p.cy < 22 ? p.cy + 17 : p.cy - 9}
+                            textAnchor="end"
+                            fontSize={11}
+                            fontWeight={600}
+                            fill={l.color}
+                            stroke="#ffffff"
+                            strokeWidth={3}
+                            paintOrder="stroke"
+                            style={{ pointerEvents: 'none' }}
+                          >
+                            {l.target.label}
+                          </text>
+                        )}
+                      </g>
                     ) : (
                       <g key={`td${l.slot}-${p.index}`} />
                     )

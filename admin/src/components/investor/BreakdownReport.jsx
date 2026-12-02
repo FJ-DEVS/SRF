@@ -23,6 +23,8 @@ const Spinner = () => (
 //   chart / table: leave either out
 //   pdfContext: lines naming what this report is scoped to ("Category: Doors"),
 //               printed under the title of its PDFs
+//   pdfLead: tables printed first in its PDFs, above the chart and figures —
+//            the today / this week / this month snapshot
 const BreakdownReport = ({
   report,
   months,
@@ -38,6 +40,7 @@ const BreakdownReport = ({
   rangeControl = null,
   pdfContext = [],
   pdfTitle,
+  pdfLead = [],
   emptyText = 'Nothing billed in this period.'
 }) => {
   const { data, loading, error, retry } = report;
@@ -61,7 +64,9 @@ const BreakdownReport = ({
   };
   const drawn = series.map((s) => {
     const value = targetOf(s);
-    return value == null ? s : { ...s, target: { index: lastIndex, value } };
+    if (value == null) return s;
+    const label = `Target ${num(value)} · ${s.growth > 0 ? '+' : ''}${s.growth}% · ${reachedOf(s)}% done`;
+    return { ...s, target: { index: lastIndex, value, label } };
   });
   const targetDetail = hasTargets
     ? (line, i) =>
@@ -107,13 +112,17 @@ const BreakdownReport = ({
         ]
       : [])
   ];
-  const chartPdfTables = () => [{ title: 'Figures for the lines drawn', head: head(), body: series.map(rowOf) }];
+  const lead = pdfLead.filter(Boolean);
+  const chartPdfTables = () => [
+    ...lead,
+    ...(series.length ? [{ title: 'Figures for the lines drawn', head: head(), body: series.map(rowOf) }] : [])
+  ];
   const exportTable = () =>
     downloadReportPdf({
       title: tableTitle || title,
       subtitle: tableSubtitle || `Net pieces per month over ${periodText(months)} — billed, less returns`,
       details: [`Period: ${periodText(months)}`, ...pdfContext, ...(query.trim() ? [`Search: "${query.trim()}"`] : [])],
-      tables: [{
+      tables: [...lead, {
         head: head(),
         body: filtered.map(rowOf),
         foot: query.trim()
@@ -153,7 +162,7 @@ const BreakdownReport = ({
         expandedActions={rangeControl}
         pdfTitle={pdfTitle}
         pdfDetails={details}
-        pdfTables={series.length ? chartPdfTables : null}
+        pdfTables={series.length || lead.length ? chartPdfTables : null}
         className={`transition-opacity ${fade}`}
       >
         {(expanded) =>
