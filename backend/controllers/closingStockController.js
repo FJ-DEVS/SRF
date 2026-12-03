@@ -1,7 +1,7 @@
 const Category = require('../models/Category');
 const ClosingStock = require('../models/ClosingStock');
 const Settings = require('../models/Settings');
-const { monthWindow } = require('../utils/categorySales');
+const { periodWindow, bucketsOut } = require('../utils/categorySales');
 const {
   istMonthKey,
   istMonthEnd,
@@ -28,10 +28,19 @@ const MAX_QTY = 100000000;
 //                       taken then, else worked out with today's rules; this
 //                       month: now) — and `stocked` / `idle` — today's items
 //                       holding stock, and those not sold in IDLE_DAYS days
+//
+//   period=1w|1m|3m|q|1y   a preset, as for the sales charts: each bucket's
+//                       figure is the closing stock of the month it ends
+//                       with (a quarter: its last month; the running bucket:
+//                       now). Days and weeks have no month end, so only the
+//                       running one has a figure.
 exports.getClosingStock = async (req, res) => {
   try {
-    const { months } = monthWindow(req.query.months, req.query.from, req.query.to);
-    const keys = months.map((m) => m.key);
+    const { months: buckets, unit, period } = periodWindow(req.query);
+    // The months whose closing stock is read, and where each bucket finds its own
+    const keys = [...new Set(buckets.map((b) => b.closing).filter(Boolean))];
+    const slot = buckets.map((b) => (b.closing ? keys.indexOf(b.closing) : -1));
+    const perBucket = (list) => slot.map((i) => (i < 0 ? null : list[i]));
     const current = istMonthKey();
 
     const [categories, docs, live, settings] = await Promise.all([
@@ -63,7 +72,7 @@ exports.getClosingStock = async (req, res) => {
         manual.push(typed !== null);
         auto.push(key === current && live ? live[category] ?? 0 : taken);
       }
-      return { category, values, manual, auto };
+      return { category, values: perBucket(values), manual: perBucket(manual).map(Boolean), auto: perBucket(auto) };
     });
 
     let idleDays = null;
@@ -81,11 +90,11 @@ exports.getClosingStock = async (req, res) => {
       const worked = new Map(needed.map((key, i) => [key, computed[i]]));
       for (const row of rows) {
         const byMonth = byCategory.get(row.category);
-        row.reorder = keys.map((key) => {
+        row.reorder = perBucket(keys.map((key) => {
           if (key > current) return null;
           if (worked.has(key)) return worked.get(key)[row.category] ?? 0;
           return byMonth.get(key)?.reorderAuto ?? 0;
-        });
+        }));
         row.stocked = idle[row.category]?.stocked || { items: 0, pieces: 0 };
         row.idle = idle[row.category]?.idle || { items: 0, pieces: 0 };
       }
@@ -95,8 +104,11 @@ exports.getClosingStock = async (req, res) => {
     res.status(200).json({
       success: true,
       data: {
-        months: months.map(({ key, label }) => ({ key, label })),
-        live: keys.includes(current) ? current : null,
+        unit,
+        period,
+        months: bucketsOut(buckets),
+        // The bucket whose figure is the stock on hand now, if any
+        live: keys.includes(current) ? buckets.find((b) => b.closing === current)?.key ?? null : null,
         // The sale : closing stock ratio aimed for — 3 is 1:3
         target: settings.stockRatioTarget ?? 3,
         ...(idleDays ? { idleDays } : {}),

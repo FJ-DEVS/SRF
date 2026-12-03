@@ -94,7 +94,10 @@ const MonthlyLinesChart = ({
   const data = useMemo(
     () =>
       months.map((m, i) => {
-        const row = { index: i, label: m.label, fullLabel: m.key ? fullMonth(m.key) : m.label };
+        // Month keys ("2026-11") read in full; days, weeks, quarters and years
+        // carry their own span ("Q1 FY 2026-27 (Apr – Jun)")
+        const fullLabel = m.key && /^\d{4}-\d{2}$/.test(m.key) ? fullMonth(m.key) : m.span || m.label;
+        const row = { index: i, label: m.label, fullLabel };
         for (const l of lines) {
           row[l.key] = gaps ? (l.monthly[i] ?? null) : l.monthly[i] || 0;
           if (l.target) {

@@ -48,7 +48,16 @@ const monthWindow = (rawCount, rawFrom, rawTo) => {
     const label = start.getMonth() === 0 || i === 0
       ? `${MONTH_SHORT[start.getMonth()]} ${start.getFullYear()}`
       : MONTH_SHORT[start.getMonth()];
-    return { key: monthKey(start), label, start };
+    const key = monthKey(start);
+    return {
+      key,
+      label,
+      span: `${MONTH_SHORT[start.getMonth()]} ${start.getFullYear()}`,
+      start,
+      end: new Date(start.getFullYear(), start.getMonth() + 1, 1),
+      closing: key,
+      monthCount: 1
+    };
   });
   const last = months[months.length - 1].start;
   return {
@@ -57,6 +66,125 @@ const monthWindow = (rawCount, rawFrom, rawTo) => {
     end: new Date(last.getFullYear(), last.getMonth() + 1, 1)
   };
 };
+
+// ---------------------------------------------------------------------------
+// Period presets — the one-click 1W · 1M · 3M · Q · 1Y buttons on the
+// investor reports. Each cuts the window into buckets of its own size:
+//   1w   the last 7 days, day by day (today included)
+//   1m   the last 5 weeks, week by week (weeks start Monday; this one included)
+//   3m   the last 3 months, month by month (this one included)
+//   q    this financial year's quarters that have begun, Q1 Apr – Jun …
+//   1y   the last 3 financial years, year by year (this one included)
+// Days and weeks follow India's calendar; months, quarters and years the
+// same calendar the month charts always used.
+// ---------------------------------------------------------------------------
+const PERIODS = ['1w', '1m', '3m', 'q', '1y'];
+const UNIT_OF = { '1w': 'day', '1m': 'week', '3m': 'month', q: 'quarter', '1y': 'year' };
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const QUARTER_SPANS = ['Apr – Jun', 'Jul – Sep', 'Oct – Dec', 'Jan – Mar'];
+
+// India's calendar day of a moment, as UTC midnight of that date (for date sums)
+const istDay = (date = new Date()) => {
+  const t = new Date(date.getTime() + IST_OFFSET_MS);
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()));
+};
+// Midnight in India at the start of such a day
+const istStart = (day) => new Date(day.getTime() - IST_OFFSET_MS);
+const dayText = (day) => `${day.getUTCDate()} ${MONTH_SHORT[day.getUTCMonth()]}`;
+const istMonthKeyOf = (day) => `${day.getUTCFullYear()}-${String(day.getUTCMonth() + 1).padStart(2, '0')}`;
+const fyOf = (d) => (d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1);
+const fyText = (fy) => `FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}`;
+const fyShort = (fy) => `FY ${String(fy % 100).padStart(2, '0')}-${String((fy + 1) % 100).padStart(2, '0')}`;
+
+// Buckets from month `first` for `count` months each — quarters or years —
+// cut off at this month (later buckets have nothing yet)
+const monthBuckets = (starts, size, name) => {
+  const now = new Date();
+  const thisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  return starts
+    .filter((start) => start <= thisMonth)
+    .map((start, i) => {
+      const end = new Date(start.getFullYear(), start.getMonth() + size, 1);
+      const lastMonth = new Date(end.getFullYear(), end.getMonth() - 1, 1);
+      return {
+        ...name(start, i),
+        start,
+        end,
+        // The month whose closing stock ends the bucket — this month while it runs
+        closing: monthKey(lastMonth > thisMonth ? thisMonth : lastMonth),
+        monthCount: size
+      };
+    });
+};
+
+const presetBuckets = (period) => {
+  const now = new Date();
+  if (period === '1w' || period === '1m') {
+    const today = istDay(now);
+    const days = period === '1w' ? 1 : 7;
+    const count = period === '1w' ? 7 : 5;
+    // The first day of the newest bucket: today, or this week's Monday
+    const newest = period === '1w' ? today : new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * DAY_MS);
+    return Array.from({ length: count }, (_, i) => {
+      const first = new Date(newest.getTime() - (count - 1 - i) * days * DAY_MS);
+      const lastDay = new Date(first.getTime() + (days - 1) * DAY_MS);
+      const current = i === count - 1;
+      return {
+        key: `${period === '1w' ? 'd' : 'w'}${first.toISOString().slice(0, 10)}`,
+        label: period === '1w' ? dayText(first) : `Wk ${dayText(first)}`,
+        span: period === '1w'
+          ? `${dayText(first)} ${first.getUTCFullYear()}`
+          : `${dayText(first)} – ${dayText(lastDay)} ${lastDay.getUTCFullYear()}`,
+        start: istStart(first),
+        end: istStart(new Date(first.getTime() + days * DAY_MS)),
+        // Stock is only known at month ends — and now, for the running bucket
+        closing: current ? istMonthKeyOf(today) : null,
+        monthCount: null
+      };
+    });
+  }
+  if (period === 'q') {
+    const fy = fyOf(now);
+    return monthBuckets(
+      [0, 1, 2, 3].map((i) => new Date(fy, 3 + i * 3, 1)),
+      3,
+      (start, i) => ({ key: `fy${fy}q${i + 1}`, label: `Q${i + 1}`, span: `Q${i + 1} ${fyText(fy)} (${QUARTER_SPANS[i]})` })
+    );
+  }
+  if (period === '1y') {
+    const fy = fyOf(now);
+    return monthBuckets(
+      [fy - 2, fy - 1, fy].map((y) => new Date(y, 3, 1)),
+      12,
+      (start) => ({ key: `fy${start.getFullYear()}`, label: fyShort(start.getFullYear()), span: fyText(start.getFullYear()) })
+    );
+  }
+  return monthWindow(3).months; // 3m
+};
+
+// The window a report covers, from its query: a preset `period`, else the
+// older months= / from=&to= month window. { unit, months: buckets, start, end }
+// — each bucket { key, label, span, start, end, closing, monthCount }.
+const periodWindow = (query = {}) => {
+  if (PERIODS.includes(query.period)) {
+    const months = presetBuckets(query.period);
+    return { period: query.period, unit: UNIT_OF[query.period], months, start: months[0].start, end: months[months.length - 1].end };
+  }
+  return { period: null, unit: 'month', ...monthWindow(query.months, query.from, query.to) };
+};
+
+// Which bucket a moment falls in: its index, or -1
+const bucketIndexer = (buckets) => (at) => {
+  const t = new Date(at).getTime();
+  for (let i = buckets.length - 1; i >= 0; i--) {
+    if (t >= buckets[i].start.getTime() && t < buckets[i].end.getTime()) return i;
+  }
+  return -1;
+};
+
+// What a client is sent of each bucket
+const bucketsOut = (buckets) => buckets.map(({ key, label, span, monthCount }) => ({ key, label, span, monthCount }));
 
 const customerOf = (order) =>
   order.customerModel === 'Customer' && order.customerName && typeof order.customerName === 'object'
@@ -130,16 +258,17 @@ const soldLines = async ({ start, end, itemIds = null, customerIds = null, custo
   return lines;
 };
 
-// Rows of { ...extra, total, returned, monthly: [net pieces per month] }:
+// Rows of { ...extra, total, returned, monthly: [net pieces per bucket] }:
 // total and monthly are net of returns, returned counts the pieces that
-// came back
+// came back. `months` are the window's buckets — months, or the days,
+// weeks, quarters or years of a period preset.
 const seriesFrom = (months) => {
-  const index = new Map(months.map((m, i) => [m.key, i]));
+  const indexOf = bucketIndexer(months);
   return {
     blank: (extra) => ({ ...extra, total: 0, returned: 0, monthly: months.map(() => 0) }),
     add: (row, line) => {
-      const i = index.get(line.month);
-      if (i === undefined) return;
+      const i = indexOf(line.at);
+      if (i < 0) return;
       row.monthly[i] += line.qty;
       row.total += line.qty;
       if (line.returned) row.returned -= line.qty;
@@ -147,4 +276,14 @@ const seriesFrom = (months) => {
   };
 };
 
-module.exports = { RANGE_CHOICES, DEFAULT_RANGE, monthWindow, soldLines, seriesFrom };
+module.exports = {
+  RANGE_CHOICES,
+  DEFAULT_RANGE,
+  PERIODS,
+  monthWindow,
+  periodWindow,
+  bucketIndexer,
+  bucketsOut,
+  soldLines,
+  seriesFrom
+};

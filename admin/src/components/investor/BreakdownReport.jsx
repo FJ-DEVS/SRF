@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import ChartFrame from '../ChartFrame';
 import MonthlyLinesChart, { SeriesPicker } from '../MonthlyLinesChart';
 import { useSeriesSelection, SERIES_COLORS } from '../../utils/seriesColors';
-import { num, toSeries, periodText, targetFor, thisMonthKey } from './salesReport';
+import { num, toSeries, periodText, targetFor, thisMonthKey, unitOf, perUnit } from './salesReport';
 import PdfButton from '../PdfButton';
 import { downloadReportPdf } from '../../utils/reportPdf';
 import { Search, ChevronRight } from 'lucide-react';
@@ -14,12 +14,13 @@ const Spinner = () => (
   </div>
 );
 
-// One sales breakdown (see salesReport.js) drawn as month-by-month lines, with
+// One sales breakdown (see salesReport.js) drawn as lines across the period's
+// days, weeks, months, quarters or years, with
 // its own pick of which lines to draw, plus — optionally — every row in a
 // table. Clicking a line, a legend name or a table row calls onOpen with the
 // row (`raw` is the category name, salesman id or customer id).
 //   report: useSalesBreakdown(...) result
-//   rangeControl: the page's month-range select, repeated in full screen
+//   rangeControl: the page's period buttons, repeated in full screen
 //   chart / table: leave either out
 //   pdfContext: lines naming what this report is scoped to ("Category: Doors"),
 //               printed under the title of its PDFs
@@ -56,7 +57,8 @@ const BreakdownReport = ({
   const lastIndex = data ? data.months.length - 1 : -1;
   const lastMonth = data?.months[lastIndex];
   const running = lastMonth?.key === thisMonthKey();
-  const hasTargets = data?.by === 'category' && lastIndex > 0 && (options || []).some((o) => o.growth != null);
+  // (month by month only — a growth target is per month)
+  const hasTargets = data?.by === 'category' && unitOf(data) === 'month' && lastIndex > 0 && (options || []).some((o) => o.growth != null);
   const targetOf = (r) => (hasTargets ? targetFor(r, lastIndex) : null);
   const reachedOf = (r) => {
     const t = targetOf(r);
@@ -89,7 +91,7 @@ const BreakdownReport = ({
   const fade = loading && data ? 'opacity-60' : '';
 
   // The figures as PDF tables: one row per line, a column per month
-  const details = [`Period: ${periodText(months)}`, ...pdfContext, 'Billed pieces, less returns in the month they came back'];
+  const details = [`Period: ${periodText(months)}`, ...pdfContext, 'Billed pieces, less returns when they came back'];
   const head = () => [[
     noun.charAt(0).toUpperCase() + noun.slice(1),
     ...(hasSalesmanColumn ? ['Salesman'] : []),
@@ -120,7 +122,7 @@ const BreakdownReport = ({
   const exportTable = () =>
     downloadReportPdf({
       title: tableTitle || title,
-      subtitle: tableSubtitle || `Net pieces per month over ${periodText(months)} — billed, less returns`,
+      subtitle: tableSubtitle || `Net pieces ${perUnit(unitOf(data))} over ${periodText(months)} — billed, less returns`,
       details: [`Period: ${periodText(months)}`, ...pdfContext, ...(query.trim() ? [`Search: "${query.trim()}"`] : [])],
       tables: [...lead, {
         head: head(),
@@ -213,7 +215,7 @@ const BreakdownReport = ({
             <div>
               <h3 className="font-display text-sm font-bold text-slate-900">{tableTitle}</h3>
               <p className="text-[11px] text-slate-400">
-                {tableSubtitle || `Net pieces per month over ${periodText(months)} — billed, less returns`}
+                {tableSubtitle || `Net pieces ${perUnit(unitOf(data))} over ${periodText(months)} — billed, less returns`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

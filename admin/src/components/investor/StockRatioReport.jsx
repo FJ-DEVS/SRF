@@ -6,13 +6,17 @@ import MonthlyLinesChart, { SeriesPicker } from '../MonthlyLinesChart';
 import { useSeriesSelection, SERIES_COLORS } from '../../utils/seriesColors';
 import { categoryId, categoryLabel } from '../../utils/categorySales';
 import { downloadReportPdf } from '../../utils/reportPdf';
-import { num, periodText, useClosingStock } from './salesReport';
+import { num, periodText, useClosingStock, monthsIn, unitOf } from './salesReport';
 
 // Sale : closing stock, category by category, month by month. A month's
 // ratio is 1 : (stock at the month end ÷ the month's net sales) — October
 // selling 2,500 sheets with 12,500 left at the end of October is 1:5, five
 // months of sales on hand. The aim is to bring every category down to the
 // target (1:3 unless the admin sets another), so lower is better.
+//
+// On the Q and 1Y periods a bucket holds 3 or 12 months, so its stock is set
+// against its average month's sales — 1:5 still reads as five months on hand.
+// Days and weeks (1W, 1M) end at no month end, so they have no ratio.
 //
 // A month counts once it has closed and has both figures: this month isn't
 // over yet, and a month with nothing sold has no ratio.
@@ -21,7 +25,7 @@ import { num, periodText, useClosingStock } from './salesReport';
 const ratioText = (x) => (x == null ? '—' : `1:${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}`);
 
 const whyBlank = ({ live, stock, sold }) =>
-  live ? 'This month isn’t over yet' : stock == null ? 'No closing stock figure for this month' : sold <= 0 ? 'Nothing sold this month' : '';
+  live ? 'Not over yet' : stock == null ? 'No closing stock figure for this one' : sold <= 0 ? 'Nothing sold' : '';
 
 const StockRatioReport = ({ sales, months, storageKey = null, onOpen = null, rangeControl = null, pdfContext = [] }) => {
   const stock = useClosingStock(months);
@@ -40,7 +44,9 @@ const StockRatioReport = ({ sales, months, storageKey = null, onOpen = null, ran
         const sold = data.months.map((_, i) => salesOf.get(name)?.monthly[i] ?? 0);
         const held = data.months.map((m) => (stockAt.has(m.key) ? stockOf.get(name)?.[stockAt.get(m.key)] ?? null : null));
         const live = data.months.map((m) => m.key === stock.live);
-        const monthly = data.months.map((_, i) => (!live[i] && held[i] != null && sold[i] > 0 ? held[i] / sold[i] : null));
+        // A month's worth of the bucket's sales — a quarter's over 3
+        const perMonth = data.months.map((m, i) => (monthsIn(m) ? sold[i] / monthsIn(m) : null));
+        const monthly = data.months.map((_, i) => (!live[i] && held[i] != null && perMonth[i] > 0 ? held[i] / perMonth[i] : null));
         const at = monthly.map((r, i) => (r == null ? -1 : i)).filter((i) => i >= 0);
         const last = at.length ? at[at.length - 1] : -1;
         const before = at.length > 1 ? at[at.length - 2] : -1;
@@ -57,7 +63,7 @@ const StockRatioReport = ({ sales, months, storageKey = null, onOpen = null, ran
           latestMonth: last >= 0 ? data.months[last].label : null,
           change: last >= 0 && before >= 0 ? monthly[last] - monthly[before] : null,
           // Pieces more than the target ratio needs at the latest month's sales
-          excess: last >= 0 ? Math.max(0, Math.round(held[last] - target * sold[last])) : null,
+          excess: last >= 0 ? Math.max(0, Math.round(held[last] - target * perMonth[last])) : null,
           // Busiest categories are drawn first
           total: sold.reduce((a, b) => a + Math.max(0, b), 0),
           badge: ratioText(latest)
@@ -81,12 +87,13 @@ const StockRatioReport = ({ sales, months, storageKey = null, onOpen = null, ran
   const withLatest = ranked.filter((r) => r.latest != null).length;
 
   const title = 'Sale : stock ratio';
-  const subtitle = `Closing stock against the month's sales — 1:5 is five months of sales on hand. Target 1:${target}; lower is leaner.`;
+  const unit = unitOf(data);
+  const subtitle = `Closing stock against a month's sales${unit === 'quarter' || unit === 'year' ? ` (the ${unit === 'year' ? 'year' : 'quarter'}'s monthly average)` : ''} — 1:5 is five months of sales on hand. Target 1:${target}; lower is leaner.`;
   const details = [
     `Period: ${periodText(months)}`,
     ...pdfContext,
-    `Ratio = 1 : (closing stock ÷ the month's net sales). Target 1:${target}.`,
-    'Sales are billed pieces less returns; a month shows once it has closed.'
+    `Ratio = 1 : (closing stock ÷ a month's net sales${unit === 'quarter' || unit === 'year' ? `, averaged over the ${unit === 'year' ? 'year' : 'quarter'}` : ''}). Target 1:${target}.`,
+    'Sales are billed pieces less returns; a figure shows once its period has closed.'
   ];
   const head = () => [['Category', ...data.months.map((m) => m.label), 'Latest', 'Change', `Above 1:${target}`]];
   const rowOf = (r) => [
@@ -161,11 +168,17 @@ const StockRatioReport = ({ sales, months, storageKey = null, onOpen = null, ran
         {(expanded) =>
           empty ? (
             <div className="py-12 text-center text-[13px] text-slate-400">
-              <p>No ratios yet for {periodText(months)}.</p>
-              <p className="mx-auto mt-1 max-w-lg text-[12px]">
-                A ratio needs a month that has closed, with its closing stock and its sales. The server records closing
-                stock at each month end; earlier months can be typed in on the admin panel’s Closing Stock page.
-              </p>
+              <p>No ratios for {periodText(months)}.</p>
+              {unit === 'day' || unit === 'week' ? (
+                <p className="mx-auto mt-1 max-w-lg text-[12px]">
+                  Closing stock is recorded at each month end, so days and weeks have no ratio. Pick 3M, Q or 1Y.
+                </p>
+              ) : (
+                <p className="mx-auto mt-1 max-w-lg text-[12px]">
+                  A ratio needs a month that has closed, with its closing stock and its sales. The server records closing
+                  stock at each month end; earlier months can be typed in on the admin panel’s Closing Stock page.
+                </p>
+              )}
             </div>
           ) : (
             <>

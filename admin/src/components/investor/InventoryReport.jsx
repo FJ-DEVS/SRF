@@ -4,7 +4,7 @@ import ChartFrame from '../ChartFrame';
 import PdfButton from '../PdfButton';
 import { categoryId, categoryLabel } from '../../utils/categorySales';
 import { downloadReportPdf } from '../../utils/reportPdf';
-import { num, periodText, useClosingStock } from './salesReport';
+import { num, periodText, useClosingStock, monthsIn, unitOf, unitNoun } from './salesReport';
 
 // Sales, reorder level and stock for the stock groups (categories) picked —
 // month by month, one bar per group, one inside the other: the reorder level
@@ -209,7 +209,13 @@ const InventoryReport = ({ sales, months, rangeControl = null, onOpen = null, st
   // The table: today (the period's last month), worst surplus first
   const last = data.months.length - 1;
   const closed = data.months.map((m, i) => i).filter((i) => data.months[i].key !== inv.live).slice(-3);
-  const avgSold = (r) => (closed.length ? Math.round(closed.reduce((a, i) => a + r.sold[i], 0) / closed.length) : 0);
+  // Per month on 3M, Q and 1Y (a quarter's sales over its 3 months); per day
+  // or week on 1W and 1M
+  const unit = unitOf(data);
+  const monthBased = data.months.every((m) => monthsIn(m));
+  const avgLabel = monthBased ? 'Avg monthly sale' : `Avg ${unit === 'day' ? 'daily' : 'weekly'} sale`;
+  const avgSpan = monthBased ? closed.reduce((a, i) => a + monthsIn(data.months[i]), 0) : closed.length;
+  const avgSold = (r) => (avgSpan ? Math.round(closed.reduce((a, i) => a + r.sold[i], 0) / avgSpan) : 0);
   const table = rows
     .map((r) => {
       const stock = r.stock[last];
@@ -225,12 +231,12 @@ const InventoryReport = ({ sales, months, rangeControl = null, onOpen = null, st
   };
 
   const title = 'Sales · reorder level · stock';
-  const subtitle = 'Each month, a bar per stock group: the reorder level (sum of its item reorder levels), with the stock at the month end inside it and the sales inside the stock';
+  const subtitle = `Each ${unitNoun(unit)}, a bar per stock group: the reorder level (sum of its item reorder levels), with the stock at its close inside it and the sales inside the stock${monthBased ? '' : ' — stock is known at month ends and today only'}`;
   const details = [
     `Period: ${periodText(months)}`,
     'Sales: billed pieces less returns. Reorder level: the sum of the items’ reorder levels, which follow sales. Stock: at each month end; this month, today.'
   ];
-  const head = [['Category', `Stock ${nowLabel}`, `Reorder level ${nowLabel}`, 'Above reorder level', 'Stock ÷ reorder', 'Avg monthly sale', `Not sold in ${inv.idleDays} days`]];
+  const head = [['Category', `Stock ${nowLabel}`, `Reorder level ${nowLabel}`, 'Above reorder level', 'Stock ÷ reorder', avgLabel, `Not sold in ${inv.idleDays} days`]];
   const bodyRow = (r) => [
     r.label,
     r.now.stock == null ? '-' : num(r.now.stock),
@@ -249,7 +255,7 @@ const InventoryReport = ({ sales, months, rangeControl = null, onOpen = null, st
         expandedActions={rangeControl}
         pdfDetails={details}
         pdfTables={() => [{
-          head: [['Month', 'Category', 'Reorder level', 'Stock', 'Sales', 'Stock ÷ reorder']],
+          head: [[unitNoun(unit).replace(/^./, (c) => c.toUpperCase()), 'Category', 'Reorder level', 'Stock', 'Sales', 'Stock ÷ reorder']],
           body: data.months.flatMap((m, i) =>
             chosen.map((r) => [
               m.label,
@@ -390,8 +396,8 @@ const InventoryReport = ({ sales, months, rangeControl = null, onOpen = null, st
                   Above reorder
                 </th>
                 <th className="px-3 py-2 text-right">Stock ÷ reorder</th>
-                <th className="px-3 py-2 text-right" title={`Average over the last ${closed.length} closed month(s) of the period`}>
-                  Avg monthly sale
+                <th className="px-3 py-2 text-right" title={`Average over the last ${closed.length} closed ${unitNoun(unit)}(s) of the period`}>
+                  {avgLabel}
                 </th>
                 <th className="px-4 py-2 text-right sm:px-5">Not sold in {inv.idleDays} days</th>
               </tr>

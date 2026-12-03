@@ -8,53 +8,83 @@ export const UNASSIGNED_ID = 'unassigned';
 const PERIOD_KEY = 'investor.period';
 
 // A period is one of:
+//   1w | 1m | 3m | q | 1y  the one-click presets the investor reports offer
+//                          (see PRESETS) — each cut into days, weeks, months,
+//                          quarters or financial years by the server
 //   fy2026                 a whole financial year (April 2026 – March 2027)
-//   fy2026q1               one quarter of it (see utils/financialYear.js)
-//   m3 | m6 | m12 | m24   the last N months — no longer offered; older links
-//                          and remembered choices open this year instead
-const PERIOD_RE = /^(?:m(3|6|12|24)|fy(\d{4})(?:q([1-4]))?)$/;
+//   fy2026q1               one quarter of it (see utils/financialYear.js) —
+//                          the admin's Closing Stock page still picks these
+//   m3 | m6 | m12 | m24   the last N months — no longer offered
+const PERIOD_RE = /^(?:m(3|6|12|24)|fy(\d{4})(?:q([1-4]))?|(1w|1m|3m|q|1y))$/;
+
+// The investor reports' period buttons, like a stock chart's 1W · 1M · 3M …
+//   unit: how the server cuts the period — one chart point / table column each
+export const PRESETS = [
+  { id: '1w', label: '1W', unit: 'day', title: 'Last 7 days, day by day' },
+  { id: '1m', label: '1M', unit: 'week', title: 'Last 5 weeks, week by week (weeks start Monday)' },
+  { id: '3m', label: '3M', unit: 'month', title: 'Last 3 months, month by month' },
+  { id: 'q', label: 'Q', unit: 'quarter', title: 'This financial year, quarter by quarter (Q1 Apr – Jun … Q4 Jan – Mar)' },
+  { id: '1y', label: '1Y', unit: 'year', title: 'Last 3 financial years, year by year' }
+];
+const presetOf = (p) => PRESETS.find((x) => x.id === p) || null;
+const DEFAULT_PRESET = '3m';
 
 // This financial year, so far
 export const currentPeriod = () => `fy${fyOf()}`;
 const DEFAULT_PERIOD = currentPeriod();
 
 export const isPeriod = (p) => typeof p === 'string' && PERIOD_RE.test(p);
-// A period the picker offers: a financial year or one of its quarters
-const isFyPeriod = (p) => isPeriod(p) && p.startsWith('fy');
 
 const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
-// The query the server takes: { months } or { from, to } (inclusive months)
+// The query the server takes: { period }, { months } or { from, to } (inclusive months)
 export const periodQuery = (period) => {
-  const [, months, fy, q] = PERIOD_RE.exec(isPeriod(period) ? period : DEFAULT_PERIOD);
+  const [, months, fy, q, preset] = PERIOD_RE.exec(isPeriod(period) ? period : DEFAULT_PERIOD);
+  if (preset) return { period: preset };
   if (months) return { months: Number(months) };
   const { start, end } = q ? quarterRange(Number(fy), Number(q)) : fyRange(Number(fy));
   return { from: monthKey(start), to: monthKey(new Date(end.getFullYear(), end.getMonth() - 1, 1)) };
 };
 
-// "the last 12 months", "Q1 FY 2026-27 (Apr – Jun)", "FY 2026-27"
+// "the last 3 months", "this financial year (FY 2026-27), quarter by quarter",
+// "Q1 FY 2026-27 (Apr – Jun)", "FY 2026-27"
 export const periodText = (period) => {
-  const [, months, fy, q] = PERIOD_RE.exec(isPeriod(period) ? period : DEFAULT_PERIOD);
+  const [, months, fy, q, preset] = PERIOD_RE.exec(isPeriod(period) ? period : DEFAULT_PERIOD);
+  if (preset === '1w') return 'the last 7 days';
+  if (preset === '1m') return 'the last 5 weeks';
+  if (preset === '3m') return 'the last 3 months';
+  if (preset === 'q') return `${fyLabel(fyOf())}, quarter by quarter`;
+  if (preset === '1y') return 'the last 3 financial years';
   if (months) return `the last ${RANGE_LABELS[months]}`;
   if (q) return `${QUARTERS[q - 1].label} ${fyLabel(Number(fy))} (${QUARTERS[q - 1].span})`;
   return fyLabel(Number(fy));
 };
 
+// What one chart point / table column of a report is: 'day', 'week',
+// 'month', 'quarter' or 'year' (a financial year). Reports from before the
+// presets are month by month.
+export const unitOf = (data) => data?.unit || 'month';
+const UNIT_NOUNS = { day: 'day', week: 'week', month: 'month', quarter: 'quarter', year: 'financial year' };
+export const unitNoun = (unit) => UNIT_NOUNS[unit] || 'month';
+// "per month", "per quarter" …
+export const perUnit = (unit) => `per ${unitNoun(unit)}`;
+
 const storedPeriod = () => {
   try {
     const p = localStorage.getItem(PERIOD_KEY);
-    return isFyPeriod(p) ? p : DEFAULT_PERIOD;
+    return presetOf(p) ? p : DEFAULT_PRESET;
   } catch {
-    return DEFAULT_PERIOD;
+    return DEFAULT_PRESET;
   }
 };
 
-// The period the investor pages show — kept in the URL (so a link or the back
-// button keeps it) and remembered across visits. Older links carry ?months=12.
+// The period the investor pages show — one of the PRESETS, kept in the URL
+// (so a link or the back button keeps it) and remembered across visits.
+// Older links (?period=fy2026, ?months=12) open the remembered choice.
 export const useMonths = () => {
   const [params, setParams] = useSearchParams();
-  const fromUrl = params.get('period') || (params.get('months') ? `m${params.get('months')}` : null);
-  const period = isFyPeriod(fromUrl) ? fromUrl : storedPeriod();
+  const fromUrl = params.get('period');
+  const period = presetOf(fromUrl) ? fromUrl : storedPeriod();
   const setPeriod = (value) => {
     try {
       localStorage.setItem(PERIOD_KEY, value);
@@ -152,6 +182,10 @@ export const targetFor = (row, i) => {
   if (before <= 0) return null;
   return Math.round(before * (1 + row.growth / 100));
 };
+
+// Months of sales a bucket holds, for figures read "per month" whatever the
+// period's unit: 3 for a quarter, 12 for a year. Days and weeks: null.
+export const monthsIn = (bucket) => (bucket?.monthCount == null ? (bucket?.key && /^\d{4}-\d{2}$/.test(bucket.key) ? 1 : null) : bucket.monthCount);
 
 // "YYYY-MM" of today, as the breakdown's month keys are written
 export const thisMonthKey = () => {

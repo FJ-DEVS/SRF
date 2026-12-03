@@ -9,18 +9,18 @@ import StockRatioReport from '../../components/investor/StockRatioReport';
 import InventoryReport from '../../components/investor/InventoryReport';
 import SalesSnapshot, { useSalesSnapshot, snapshotPdfTable } from '../../components/investor/SalesSnapshot';
 import TargetProgress from '../../components/investor/TargetProgress';
-import { RangeSelect, StatTiles, FilterRow } from '../../components/investor/InvestorBits';
+import { PeriodTabs, StatTiles, FilterRow } from '../../components/investor/InvestorBits';
 import { useMonths, useSalesBreakdown, num, toSeries, periodText, UNASSIGNED_ID } from '../../components/investor/salesReport';
 import { categoryLabel } from '../../utils/categorySales';
 import { ArrowLeft, Layers, Users, UserCircle } from 'lucide-react';
 
-// The investor's sales reports. Every figure is billed pieces, by the month
-// they were billed, less completed returns in the month they came back.
+// The investor's sales reports. Every figure is billed pieces, by when
+// they were billed, less completed returns when they came back.
 // Salesmen are the salesman each customer is assigned to today.
 
-const BASIS = 'Billed pieces by month, less returns in the month they came back';
+const BASIS = 'Billed pieces, less returns on the day they came back';
 
-// Opening a category, salesman or customer keeps the month range
+// Opening a category, salesman or customer keeps the period
 const useOpeners = (months) => {
   const navigate = useNavigate();
   const go = (path, key, value) => navigate(`${path}?${key}=${encodeURIComponent(value)}&period=${months}`);
@@ -53,7 +53,7 @@ export const InvestorCategories = () => {
   const report = useSalesBreakdown({ by: 'category', months });
   const { data } = report;
   const top = busiest(data);
-  const range = <RangeSelect months={months} onChange={setMonths} />;
+  const range = <PeriodTabs months={months} onChange={setMonths} />;
 
   return (
     <div className="srf-page">
@@ -72,7 +72,7 @@ export const InvestorCategories = () => {
       <BreakdownReport
         report={report}
         months={months}
-        title="Category sales by month"
+        title="Category sales"
         subtitle="One line per category — pick which to draw. Click one for its salesmen and customers."
         noun="category"
         storageKey="investor.categories.selection"
@@ -101,7 +101,7 @@ export const InvestorCategoryView = () => {
   const byCustomer = useSalesBreakdown({ by: 'customer', category, months });
   const [names, setNames] = useState([]);
   const title = categoryLabel(category);
-  const range = <RangeSelect months={months} onChange={setMonths} />;
+  const range = <PeriodTabs months={months} onChange={setMonths} />;
 
   useEffect(() => {
     api
@@ -184,7 +184,7 @@ export const InvestorSalesmen = () => {
   const { data } = report;
   const top = busiest(data, (r) => r.id === UNASSIGNED_ID);
   const snapshot = useSalesSnapshot();
-  const range = <RangeSelect months={months} onChange={setMonths} />;
+  const range = <PeriodTabs months={months} onChange={setMonths} />;
 
   return (
     <div className="srf-page">
@@ -204,7 +204,7 @@ export const InvestorSalesmen = () => {
       <BreakdownReport
         report={report}
         months={months}
-        title="Salesman sales by month"
+        title="Salesman sales"
         subtitle="One line per salesman, all categories together. Click one for their categories and customers."
         noun="salesman"
         pdfLead={[snapshotPdfTable(snapshot.data)]}
@@ -227,7 +227,7 @@ export const InvestorSalesmanView = () => {
   const byCustomer = useSalesBreakdown({ by: 'customer', salesman, months });
   const snapshot = useSalesSnapshot(salesman);
   const [salesmen, setSalesmen] = useState([]);
-  const range = <RangeSelect months={months} onChange={setMonths} />;
+  const range = <PeriodTabs months={months} onChange={setMonths} />;
 
   useEffect(() => {
     api
@@ -321,7 +321,7 @@ export const InvestorCustomers = () => {
   const report = useSalesBreakdown({ by: 'customer', months });
   const { data } = report;
   const top = busiest(data);
-  const range = <RangeSelect months={months} onChange={setMonths} />;
+  const range = <PeriodTabs months={months} onChange={setMonths} />;
 
   return (
     <div className="srf-page">
@@ -340,7 +340,7 @@ export const InvestorCustomers = () => {
       <BreakdownReport
         report={report}
         months={months}
-        title="Customer sales by month"
+        title="Customer sales"
         subtitle="The busiest customers are drawn first — add or remove any. Click one for what they buy."
         noun="customer"
         onOpen={(row) => open.customer(row.raw)}
@@ -405,7 +405,7 @@ export const InvestorCustomerView = () => {
   const byCategory = useSalesBreakdown({ by: 'category', customer, months });
   const info = byCategory.data?.filters?.customer;
   const top = busiest(byCategory.data);
-  const range = <RangeSelect months={months} onChange={setMonths} />;
+  const range = <PeriodTabs months={months} onChange={setMonths} />;
 
   return (
     <div className="srf-page">
@@ -439,7 +439,7 @@ export const InvestorCustomerView = () => {
                 report={byCategory}
                 months={months}
                 title="Category-wise purchases"
-                subtitle="What this customer buys, month by month"
+                subtitle="What this customer buys, over the period picked"
                 pdfTitle={`${info?.name || 'Customer'} — category-wise purchases`}
                 pdfContext={[`Customer: ${info?.name || ''}`, `Salesman: ${info?.salesman || 'not assigned'}`]}
                 noun="category"

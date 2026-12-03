@@ -8,7 +8,7 @@ import MonthlyLinesChart from '../MonthlyLinesChart';
 import { MAX_SERIES, SERIES_COLORS } from '../../utils/seriesColors';
 import { categoryId, categoryLabel } from '../../utils/categorySales';
 import { downloadReportPdf } from '../../utils/reportPdf';
-import { RangeSelect } from './InvestorBits';
+import { PeriodTabs } from './InvestorBits';
 import { periodQuery, periodText, num, UNASSIGNED_ID } from './salesReport';
 
 // One graph per customer: which categories they bought over the period, and
@@ -323,7 +323,7 @@ const CustomerCategoryCards = ({ period, onPeriodChange, onOpenCustomer, onOpenC
               <option value={UNASSIGNED_ID}>No assigned salesman</option>
             </select>
           </label>
-          <RangeSelect months={period} onChange={onPeriodChange} />
+          <PeriodTabs months={period} onChange={onPeriodChange} />
           {data && (
             <span className="ml-auto text-[12px] tabular-nums text-slate-500">
               {count ? `${first}–${last} of ${count} customer${count === 1 ? '' : 's'}` : 'No customers'}

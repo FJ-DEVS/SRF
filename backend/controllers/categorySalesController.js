@@ -3,7 +3,16 @@ const Category = require('../models/Category');
 const Item = require('../models/Item');
 const Salesman = require('../models/Salesman');
 const Customer = require('../models/Customer');
-const { RANGE_CHOICES, monthWindow, soldLines, seriesFrom } = require('../utils/categorySales');
+const {
+  RANGE_CHOICES,
+  PERIODS,
+  monthWindow,
+  periodWindow,
+  bucketIndexer,
+  bucketsOut,
+  soldLines,
+  seriesFrom
+} = require('../utils/categorySales');
 
 // What counts — billed sales, less completed returns in the month they came
 // back — is set out in utils/categorySales.js.
@@ -17,7 +26,6 @@ const BY = ['category', 'salesman', 'customer'];
 const UNASSIGNED = 'unassigned';
 const DELETED_CUSTOMER = 'deleted';
 
-const monthsOut = (months) => months.map(({ key, label }) => ({ key, label }));
 const active = (row) => row.total !== 0 || row.returned > 0;
 const byTotal = (a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name));
 const isId = (v) => typeof v === 'string' && mongoose.Types.ObjectId.isValid(v);
@@ -27,7 +35,10 @@ const isId = (v) => typeof v === 'string' && mongoose.Types.ObjectId.isValid(v);
 //   months=3|6|12|24                how far back, this month included
 //   from=YYYY-MM&to=YYYY-MM         or an exact span, both months included —
 //                                   a financial-year quarter, say
-//   category=Name                   only that category ('' = no category)
+//   period=1w|1m|3m|q|1y            or a preset cut into days, weeks, months,
+//                                   quarters or financial years — wins over
+//                                   the two above (see utils periodWindow)
+//   category=Name                  only that category ('' = no category)
 //   salesman=<id>|unassigned        only that salesman's assigned customers
 //   customer=<id>                   only that customer
 // Rows: { id, name, total, returned, monthly } — monthly is net pieces per
@@ -37,7 +48,7 @@ const isId = (v) => typeof v === 'string' && mongoose.Types.ObjectId.isValid(v);
 exports.getSalesBreakdown = async (req, res) => {
   try {
     const by = BY.includes(req.query.by) ? req.query.by : 'category';
-    const { months, start, end } = monthWindow(req.query.months, req.query.from, req.query.to);
+    const { months, start, end, unit, period } = periodWindow(req.query);
     const hasCategory = typeof req.query.category === 'string';
     const category = hasCategory ? req.query.category.trim() : null;
     const salesmanParam = typeof req.query.salesman === 'string' ? req.query.salesman : '';
@@ -138,14 +149,17 @@ exports.getSalesBreakdown = async (req, res) => {
     }
     rows.sort(byTotal);
 
-    const index = new Map(months.map((m) => [m.key, true]));
-    const inWindow = lines.filter((l) => index.has(l.month));
+    const indexOf = bucketIndexer(months);
+    const inWindow = lines.filter((l) => indexOf(l.at) >= 0);
     res.status(200).json({
       success: true,
       data: {
         by,
-        months: monthsOut(months),
+        unit,
+        period,
+        months: bucketsOut(months),
         ranges: RANGE_CHOICES,
+        periods: PERIODS,
         rows,
         total: inWindow.reduce((sum, l) => sum + l.qty, 0),
         returned: inWindow.reduce((sum, l) => sum + (l.returned ? -l.qty : 0), 0),
@@ -445,7 +459,7 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // GET /orders/salesman/customer-categories — a salesman, in the mobile app:
 //   always their own assigned customers, whatever `salesman` says
 // What each customer buys, category by category — one graph per customer.
-//   months=… | from=…&to=…    the period, as for sales-breakdown
+//   months=… | from=…&to=… | period=…   the period, as for sales-breakdown
 //   page=1&limit=10           a page of customers, busiest first
 //   search=text               customers whose name or phone matches — these
 //                             come back even with nothing bought, so a search
@@ -456,8 +470,8 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 //               categories: [{ name, total, returned, monthly }] }]
 exports.getCustomerCategories = async (req, res) => {
   try {
-    const { months, start, end } = monthWindow(req.query.months, req.query.from, req.query.to);
-    const all = req.query.all === '1' || req.query.all === 'true';
+    const { months, start, end, unit, period } = periodWindow(req.query);
+    const all =req.query.all === '1' || req.query.all === 'true';
     const limit = all ? MAX_EXPORT : Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.limit, 10) || PAGE_SIZE));
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 80) : '';
     const ownCustomers = req.user?.role === 'salesman';
@@ -550,7 +564,9 @@ exports.getCustomerCategories = async (req, res) => {
     res.status(200).json({
       success: true,
       data: {
-        months: monthsOut(months),
+        unit,
+        period,
+        months: bucketsOut(months),
         page,
         pages,
         limit,

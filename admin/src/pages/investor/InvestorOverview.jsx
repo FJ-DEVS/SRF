@@ -7,7 +7,7 @@ import BreakdownReport from '../../components/investor/BreakdownReport';
 import StockRatioReport from '../../components/investor/StockRatioReport';
 import InventoryReport from '../../components/investor/InventoryReport';
 import TargetProgress from '../../components/investor/TargetProgress';
-import { RangeSelect, FilterRow } from '../../components/investor/InvestorBits';
+import { PeriodTabs, FilterRow } from '../../components/investor/InvestorBits';
 import { useMonths, useSalesBreakdown, num } from '../../components/investor/salesReport';
 import PdfButton from '../../components/PdfButton';
 import { downloadReportPdf } from '../../utils/reportPdf';
@@ -44,7 +44,7 @@ const InvestorOverview = () => {
   const [statsFailed, setStatsFailed] = useState(false);
   const byCategory = useSalesBreakdown({ by: 'category', months });
   const bySalesman = useSalesBreakdown({ by: 'salesman', months });
-  const range = <RangeSelect months={months} onChange={setMonths} />;
+  const range = <PeriodTabs months={months} onChange={setMonths} />;
 
   useEffect(() => {
     api
@@ -202,7 +202,7 @@ const InvestorOverview = () => {
         report={byCategory}
         months={months}
         title="Category Sales"
-        subtitle="Billed pieces per category by month, less returns in the month they came back. Click a line for its salesmen and customers."
+        subtitle="Billed pieces per category, less returns when they came back. Click a line for its salesmen and customers."
         noun="category"
         storageKey="investor.overview.categories"
         onOpen={openWith('/investor/categories/view', 'category')}

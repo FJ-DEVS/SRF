@@ -1,10 +1,40 @@
 import React from 'react';
 import { CalendarRange } from 'lucide-react';
 import { fyChoices, fyOf } from '../../utils/financialYear';
+import { PRESETS } from './salesReport';
 
-// The period select every investor report shares: a financial year, then the
-// whole of it or one quarter (Q1 Apr – Jun … Q4 Jan – Mar). `months` is the
-// period string — fy2026 or fy2026q1; anything else shows this year.
+// The period buttons every investor report shares, one click each, as on a
+// stock chart: 1W (days) · 1M (weeks) · 3M (months) · Q (this financial
+// year's quarters) · 1Y (financial years). `months` is the period string —
+// one of the PRESETS ids.
+export const PeriodTabs = ({ months, onChange }) => (
+  <div className="flex items-center gap-2">
+    <span className="hidden items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:inline-flex">
+      <CalendarRange className="h-3.5 w-3.5" /> Period
+    </span>
+    <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[12px] font-semibold" role="group" aria-label="Period">
+      {PRESETS.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          onClick={() => onChange(p.id)}
+          aria-pressed={months === p.id}
+          title={p.title}
+          className={`min-w-[2.5rem] rounded-md px-2.5 py-1 ${
+            months === p.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+  </div>
+);
+
+// The financial-year period select the admin's Closing Stock page uses: a
+// financial year, then the whole of it or one quarter (Q1 Apr – Jun … Q4
+// Jan – Mar). `months` is the period string — fy2026 or fy2026q1; anything
+// else shows this year.
 export const RangeSelect = ({ months, onChange }) => {
   const match = /^fy(\d{4})(?:q([1-4]))?$/.exec(months || '');
   const fy = match ? Number(match[1]) : fyOf();
