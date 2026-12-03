@@ -69,17 +69,22 @@ const monthWindow = (rawCount, rawFrom, rawTo) => {
 
 // ---------------------------------------------------------------------------
 // Period presets — the one-click 1W · 1M · 3M · Q · 1Y buttons on the
-// investor reports. Each cuts the window into buckets of its own size:
-//   1w   the last 7 days, day by day (today included)
-//   1m   the last 5 weeks, week by week (weeks start Monday; this one included)
-//   3m   the last 3 months, month by month (this one included)
-//   q    this financial year's quarters that have begun, Q1 Apr – Jun …
-//   1y   the last 3 financial years, year by year (this one included)
+// investor reports. Each is one calendar span, cut into buckets:
+//   1w   a week, Monday to Sunday, day by day
+//   1m   a calendar month, week by week (weeks start Monday, cut at the
+//        month's ends: 1–6 Dec, 7–13 Dec … 28–31 Dec)
+//   3m   three months ending this month, month by month
+//   q    a financial year, quarter by quarter (Q1 Apr – Jun …)
+//   1y   a financial year, month by month (Apr … Mar)
+// `offset` steps back that many spans: 1w with offset 1 is last week, 3m
+// with offset 1 the three months before these, q / 1y with offset 1 last
+// financial year. Buckets that haven't begun are left out.
 // Days and weeks follow India's calendar; months, quarters and years the
 // same calendar the month charts always used.
 // ---------------------------------------------------------------------------
 const PERIODS = ['1w', '1m', '3m', 'q', '1y'];
-const UNIT_OF = { '1w': 'day', '1m': 'week', '3m': 'month', q: 'quarter', '1y': 'year' };
+const UNIT_OF = { '1w': 'day', '1m': 'week', '3m': 'month', q: 'quarter', '1y': 'month' };
+const MAX_OFFSET = 600;
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const QUARTER_SPANS = ['Apr – Jun', 'Jul – Sep', 'Oct – Dec', 'Jan – Mar'];
@@ -91,14 +96,35 @@ const istDay = (date = new Date()) => {
 };
 // Midnight in India at the start of such a day
 const istStart = (day) => new Date(day.getTime() - IST_OFFSET_MS);
+const addDays = (day, n) => new Date(day.getTime() + n * DAY_MS);
 const dayText = (day) => `${day.getUTCDate()} ${MONTH_SHORT[day.getUTCMonth()]}`;
 const istMonthKeyOf = (day) => `${day.getUTCFullYear()}-${String(day.getUTCMonth() + 1).padStart(2, '0')}`;
 const fyOf = (d) => (d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1);
 const fyText = (fy) => `FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}`;
-const fyShort = (fy) => `FY ${String(fy % 100).padStart(2, '0')}-${String((fy + 1) % 100).padStart(2, '0')}`;
 
-// Buckets from month `first` for `count` months each — quarters or years —
-// cut off at this month (later buckets have nothing yet)
+// Day-sized buckets [{ first, next }] (next: the day after the bucket) as
+// buckets. Stock is only known at month ends, and now: a bucket holding
+// today reads today's stock, one ending a month that month's closing stock.
+const dayBuckets = (spans, today, keyPrefix, name) =>
+  spans
+    .filter(({ first }) => first <= today)
+    .map(({ first, next }) => {
+      const last = addDays(next, -1);
+      let closing = null;
+      if (first <= today && today < next) closing = istMonthKeyOf(today);
+      else if (next.getUTCDate() === 1) closing = istMonthKeyOf(last);
+      return {
+        key: `${keyPrefix}${first.toISOString().slice(0, 10)}`,
+        ...name(first, last),
+        start: istStart(first),
+        end: istStart(next),
+        closing,
+        monthCount: null
+      };
+    });
+
+// Buckets of `size` months from each start — quarters — cut off at this
+// month (later buckets have nothing yet)
 const monthBuckets = (starts, size, name) => {
   const now = new Date();
   const thisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -118,34 +144,38 @@ const monthBuckets = (starts, size, name) => {
     });
 };
 
-const presetBuckets = (period) => {
+const presetBuckets = (period, offset) => {
   const now = new Date();
-  if (period === '1w' || period === '1m') {
-    const today = istDay(now);
-    const days = period === '1w' ? 1 : 7;
-    const count = period === '1w' ? 7 : 5;
-    // The first day of the newest bucket: today, or this week's Monday
-    const newest = period === '1w' ? today : new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * DAY_MS);
-    return Array.from({ length: count }, (_, i) => {
-      const first = new Date(newest.getTime() - (count - 1 - i) * days * DAY_MS);
-      const lastDay = new Date(first.getTime() + (days - 1) * DAY_MS);
-      const current = i === count - 1;
-      return {
-        key: `${period === '1w' ? 'd' : 'w'}${first.toISOString().slice(0, 10)}`,
-        label: period === '1w' ? dayText(first) : `Wk ${dayText(first)}`,
-        span: period === '1w'
-          ? `${dayText(first)} ${first.getUTCFullYear()}`
-          : `${dayText(first)} – ${dayText(lastDay)} ${lastDay.getUTCFullYear()}`,
-        start: istStart(first),
-        end: istStart(new Date(first.getTime() + days * DAY_MS)),
-        // Stock is only known at month ends — and now, for the running bucket
-        closing: current ? istMonthKeyOf(today) : null,
-        monthCount: null
-      };
+  const today = istDay(now);
+  if (period === '1w') {
+    const monday = addDays(today, -((today.getUTCDay() + 6) % 7) - 7 * offset);
+    return dayBuckets(
+      Array.from({ length: 7 }, (_, i) => ({ first: addDays(monday, i), next: addDays(monday, i + 1) })),
+      today,
+      'd',
+      (first) => ({
+        label: `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][(first.getUTCDay() + 6) % 7]} ${first.getUTCDate()}`,
+        span: `${dayText(first)} ${first.getUTCFullYear()}`
+      })
+    );
+  }
+  if (period === '1m') {
+    const first = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - offset, 1));
+    const monthEnd = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1));
+    const spans = [];
+    for (let day = first; day < monthEnd; ) {
+      const nextMonday = addDays(day, 7 - ((day.getUTCDay() + 6) % 7));
+      const next = nextMonday < monthEnd ? nextMonday : monthEnd;
+      spans.push({ first: day, next });
+      day = next;
+    }
+    return dayBuckets(spans, today, 'w', (a, b) => {
+      const label = a.getTime() === b.getTime() ? dayText(a) : `${a.getUTCDate()}–${dayText(b)}`;
+      return { label, span: `${label} ${b.getUTCFullYear()}` };
     });
   }
   if (period === 'q') {
-    const fy = fyOf(now);
+    const fy = fyOf(now) - offset;
     return monthBuckets(
       [0, 1, 2, 3].map((i) => new Date(fy, 3 + i * 3, 1)),
       3,
@@ -153,25 +183,33 @@ const presetBuckets = (period) => {
     );
   }
   if (period === '1y') {
-    const fy = fyOf(now);
-    return monthBuckets(
-      [fy - 2, fy - 1, fy].map((y) => new Date(y, 3, 1)),
-      12,
-      (start) => ({ key: `fy${start.getFullYear()}`, label: fyShort(start.getFullYear()), span: fyText(start.getFullYear()) })
-    );
+    const fy = fyOf(now) - offset;
+    return monthWindow(null, `${fy}-04`, `${fy + 1}-03`).months;
   }
-  return monthWindow(3).months; // 3m
+  // 3m
+  const last = new Date(now.getFullYear(), now.getMonth() - 3 * offset, 1);
+  const first = new Date(last.getFullYear(), last.getMonth() - 2, 1);
+  return monthWindow(null, monthKey(first), monthKey(last)).months;
 };
 
-// The window a report covers, from its query: a preset `period`, else the
-// older months= / from=&to= month window. { unit, months: buckets, start, end }
-// — each bucket { key, label, span, start, end, closing, monthCount }.
+// The window a report covers, from its query: a preset `period` (with an
+// `offset` back in time), else the older months= / from=&to= month window.
+// { unit, months: buckets, start, end } — each bucket { key, label, span,
+// start, end, closing, monthCount }.
 const periodWindow = (query = {}) => {
   if (PERIODS.includes(query.period)) {
-    const months = presetBuckets(query.period);
-    return { period: query.period, unit: UNIT_OF[query.period], months, start: months[0].start, end: months[months.length - 1].end };
+    const offset = Math.min(MAX_OFFSET, Math.max(0, parseInt(query.offset, 10) || 0));
+    const months = presetBuckets(query.period, offset);
+    return {
+      period: query.period,
+      offset,
+      unit: UNIT_OF[query.period],
+      months,
+      start: months[0].start,
+      end: months[months.length - 1].end
+    };
   }
-  return { period: null, unit: 'month', ...monthWindow(query.months, query.from, query.to) };
+  return { period: null, offset: 0, unit: 'month', ...monthWindow(query.months, query.from, query.to) };
 };
 
 // Which bucket a moment falls in: its index, or -1

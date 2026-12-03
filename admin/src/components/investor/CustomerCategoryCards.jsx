@@ -8,7 +8,7 @@ import MonthlyLinesChart from '../MonthlyLinesChart';
 import { MAX_SERIES, SERIES_COLORS } from '../../utils/seriesColors';
 import { categoryId, categoryLabel } from '../../utils/categorySales';
 import { downloadReportPdf } from '../../utils/reportPdf';
-import { PeriodTabs } from './InvestorBits';
+import { PeriodTabs, PeriodGestures } from './InvestorBits';
 import { periodQuery, periodText, num, UNASSIGNED_ID } from './salesReport';
 
 // One graph per customer: which categories they bought over the period, and
@@ -175,11 +175,11 @@ const CustomerCard = ({ customer, months, period, onOpenCustomer, onOpenCategory
             </div>
             <div className="flex min-h-[320px] min-w-0 flex-col">
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Month by month{rows.length > MAX_SERIES ? ` — top ${MAX_SERIES} categories` : ''}
+                Over the period{rows.length > MAX_SERIES ? ` — top ${MAX_SERIES} categories` : ''}
               </p>
-              <div className="min-h-0 flex-1">
+              <PeriodGestures className="min-h-0 flex-1">
                 <MonthlyLinesChart months={months} series={series} height="100%" />
-              </div>
+              </PeriodGestures>
             </div>
           </div>
         ) : (

@@ -7,6 +7,7 @@ import { useSeriesSelection, SERIES_COLORS } from '../../utils/seriesColors';
 import { categoryId, categoryLabel } from '../../utils/categorySales';
 import { downloadReportPdf } from '../../utils/reportPdf';
 import { num, periodText, useClosingStock, monthsIn, unitOf } from './salesReport';
+import { PeriodGestures } from './InvestorBits';
 
 // Sale : closing stock, category by category, month by month. A month's
 // ratio is 1 : (stock at the month end ÷ the month's net sales) — October
@@ -57,6 +58,7 @@ const StockRatioReport = ({ sales, months, storageKey = null, onOpen = null, ran
           label: categoryLabel(name),
           monthly,
           sold,
+          perMonth,
           held,
           live,
           latest,
@@ -186,7 +188,7 @@ const StockRatioReport = ({ sales, months, storageKey = null, onOpen = null, ran
               {series.length === 0 ? (
                 <p className="py-16 text-center text-[13px] text-slate-400">Add a category to draw its ratio.</p>
               ) : (
-                <div className={expanded ? 'mt-3 min-h-0 flex-1' : 'mt-3'}>
+                <PeriodGestures className={expanded ? 'mt-3 min-h-0 flex-1' : 'mt-3'}>
                   <MonthlyLinesChart
                     months={data.months}
                     series={series}
@@ -202,14 +204,14 @@ const StockRatioReport = ({ sales, months, storageKey = null, onOpen = null, ran
                       const r = byId.get(line.id);
                       if (!r) return null;
                       if (r.monthly[i] == null) return whyBlank({ live: r.live[i], stock: r.held[i], sold: r.sold[i] });
-                      const over = Math.round(r.held[i] - target * r.sold[i]);
+                      const over = Math.round(r.held[i] - target * r.perMonth[i]);
                       return `sold ${num(r.sold[i])} · stock ${num(r.held[i])}${over > 0 ? ` · ${num(over)} over target` : ''}`;
                     }}
                   />
-                </div>
+                </PeriodGestures>
               )}
               <p data-pdf-ignore="" className="mt-1 text-[11px] text-slate-400">
-                Dashed green line: the target. Each point is a month end{open ? ' — click a line to open its category' : ''}.
+                Dashed green line: the target. Each point is a period end{open ? ' — click a line to open its category' : ''}.
               </p>
             </>
           )

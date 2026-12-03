@@ -4,6 +4,7 @@ import MonthlyLinesChart, { SeriesPicker } from '../MonthlyLinesChart';
 import { useSeriesSelection, SERIES_COLORS } from '../../utils/seriesColors';
 import { num, toSeries, periodText, targetFor, thisMonthKey, unitOf, perUnit } from './salesReport';
 import PdfButton from '../PdfButton';
+import { PeriodGestures } from './InvestorBits';
 import { downloadReportPdf } from '../../utils/reportPdf';
 import { Search, ChevronRight } from 'lucide-react';
 
@@ -183,7 +184,7 @@ const BreakdownReport = ({
               {series.length === 0 ? (
                 <p className="py-16 text-center text-[13px] text-slate-400">Add a {noun} to draw its line.</p>
               ) : (
-                <div className={expanded ? 'mt-3 min-h-0 flex-1' : 'mt-3'}>
+                <PeriodGestures className={expanded ? 'mt-3 min-h-0 flex-1' : 'mt-3'}>
                   <MonthlyLinesChart
                     months={data.months}
                     series={drawn}
@@ -191,7 +192,7 @@ const BreakdownReport = ({
                     detail={targetDetail}
                     height={expanded ? '100%' : 300}
                   />
-                </div>
+                </PeriodGestures>
               )}
               {drawn.some((s) => s.target) && (
                 <p className="mt-1 text-[11px] text-slate-500">
@@ -200,9 +201,9 @@ const BreakdownReport = ({
                   {running ? '. This month is still running.' : '.'}
                 </p>
               )}
-              {open && (
-                <p data-pdf-ignore="" className="mt-1 text-[11px] text-slate-400">Click a line or a name to open it.</p>
-              )}
+              <p data-pdf-ignore="" className="mt-1 text-[11px] text-slate-400">
+                {open ? 'Click a line or a name to open it · ' : ''}Swipe or ‹ › for earlier periods · pinch or Ctrl + scroll to zoom
+              </p>
             </>
           )
         }

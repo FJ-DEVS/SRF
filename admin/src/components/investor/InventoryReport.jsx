@@ -5,6 +5,7 @@ import PdfButton from '../PdfButton';
 import { categoryId, categoryLabel } from '../../utils/categorySales';
 import { downloadReportPdf } from '../../utils/reportPdf';
 import { num, periodText, useClosingStock, monthsIn, unitOf, unitNoun } from './salesReport';
+import { PeriodGestures } from './InvestorBits';
 
 // Sales, reorder level and stock for the stock groups (categories) picked —
 // month by month, one bar per group, one inside the other: the reorder level
@@ -326,7 +327,7 @@ const InventoryReport = ({ sales, months, rangeControl = null, onOpen = null, st
             {chosen.length === 0 ? (
               <p className="py-12 text-center text-[13px] text-slate-400">Add a category to draw its bars.</p>
             ) : (
-              <div className={expanded ? 'mt-3 min-h-0 flex-1 overflow-y-auto' : 'mt-3'}>
+              <PeriodGestures className={expanded ? 'mt-3 min-h-0 flex-1 overflow-y-auto' : 'mt-3'}>
                 {/* Column heads; the middle one measures the bar width */}
                 <div className="grid grid-cols-[minmax(56px,110px)_1fr_auto] items-end gap-x-2 border-b border-slate-200 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   <span>Category</span>
@@ -359,7 +360,7 @@ const InventoryReport = ({ sales, months, rangeControl = null, onOpen = null, st
                     </div>
                   </div>
                 ))}
-              </div>
+              </PeriodGestures>
             )}
           </>
         )}
