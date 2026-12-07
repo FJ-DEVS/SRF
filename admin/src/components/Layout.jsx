@@ -30,6 +30,7 @@ import {
   Settings as SettingsIcon,
   WalletCards,
   RefreshCw,
+  Layers,
   LogOut,
   MoreHorizontal,
   X
@@ -40,6 +41,7 @@ const menuItems = [
   { path: '/consolidation', icon: BarChart3, label: 'Consolidation' },
   { path: '/orders', icon: ShoppingCart, label: 'Orders' },
   { path: '/failed-orders', icon: PackageX, label: 'Failed Orders' },
+  { path: '/shade-cards', icon: Layers, label: 'Shade Cards' },
   { path: '/outstandings', icon: WalletCards, label: 'Outstandings' },
   { path: '/tally-sync', icon: RefreshCw, label: 'Tally Sync' },
   { path: '/items', icon: Package, label: 'Items' },

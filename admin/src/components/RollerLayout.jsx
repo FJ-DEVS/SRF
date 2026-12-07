@@ -3,11 +3,12 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ConfirmModal from './ConfirmModal';
 import logo1 from '../assets/logo1.png';
-import { ListChecks, LayoutGrid, LogOut } from 'lucide-react';
+import { ListChecks, LayoutGrid, Layers, LogOut } from 'lucide-react';
 
 const rollerMenu = [
   { path: '/roller/orders', icon: ListChecks, label: 'Orders' },
-  { path: '/roller/placements', icon: LayoutGrid, label: 'Placements' }
+  { path: '/roller/placements', icon: LayoutGrid, label: 'Placements' },
+  { path: '/roller/shade-cards', icon: Layers, label: 'Shade Cards' }
 ];
 
 // Mobile-first shell: a compact top bar and a thumb-reachable bottom tab bar.

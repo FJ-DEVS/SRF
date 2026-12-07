@@ -3,12 +3,13 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ConfirmModal from './ConfirmModal';
 import logo1 from '../assets/logo1.png';
-import { LayoutDashboard, ShoppingCart, Package, LogOut } from 'lucide-react';
+import { LayoutDashboard, ShoppingCart, Package, Layers, LogOut } from 'lucide-react';
 
 const accountsMenu = [
   { path: '/accounts/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/accounts/orders', icon: ShoppingCart, label: 'Orders' },
-  { path: '/accounts/items', icon: Package, label: 'Items' }
+  { path: '/accounts/items', icon: Package, label: 'Items' },
+  { path: '/accounts/shade-cards', icon: Layers, label: 'Shade Cards' }
 ];
 
 // Desk-first shell: the admin console's dark sidebar on a laptop, a compact

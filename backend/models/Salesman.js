@@ -43,6 +43,19 @@ const salesmanSchema = new mongoose.Schema({
     type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Cargo' }],
     default: undefined
   },
+  // Shade cards the admin has handed this salesman, and how many of them are
+  // on orders that are not cancelled. A new shade card order fits only while
+  // shadeCardsUsed + its cards <= shadeCardQuota (see shadeCardController).
+  shadeCardQuota: {
+    type: Number,
+    default: 0,
+    min: [0, 'Shade card allocation cannot be negative']
+  },
+  shadeCardsUsed: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   createdAt: {
     type: Date,
     default: Date.now

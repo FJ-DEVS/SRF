@@ -34,6 +34,7 @@ import Investors from './pages/Investors';
 import ClosingStock from './pages/ClosingStock';
 import SalesTargets from './pages/SalesTargets';
 import NonMovingStock from './pages/NonMovingStock';
+import ShadeCards from './pages/ShadeCards';
 import InvestorLogin from './pages/investor/InvestorLogin';
 import InvestorOverview from './pages/investor/InvestorOverview';
 import {
@@ -47,10 +48,12 @@ import {
 import RollerLogin from './pages/roller/RollerLogin';
 import RollerOrders from './pages/roller/RollerOrders';
 import RollerPlacements from './pages/roller/RollerPlacements';
+import RollerShadeCards from './pages/roller/RollerShadeCards';
 import AccountsLogin from './pages/accounts/AccountsLogin';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
 import AccountsOrders from './pages/accounts/AccountsOrders';
 import AccountsItems from './pages/accounts/AccountsItems';
+import AccountsShadeCards from './pages/accounts/AccountsShadeCards';
 import CrmLogin from './pages/crm/CrmLogin';
 import CrmCustomers from './pages/crm/CrmCustomers';
 import CrmOrders from './pages/crm/CrmOrders';
@@ -148,6 +151,7 @@ const adminPages = [
   { path: '/cargo', element: <Cargo /> },
   { path: '/orders', element: <Orders /> },
   { path: '/failed-orders', element: <FailedOrders /> },
+  { path: '/shade-cards', element: <ShadeCards /> },
   { path: '/consolidation', element: <Consolidation /> },
   { path: '/schemas', element: <Schemas /> },
   { path: '/schema-leaderboard', element: <SchemaLeaderboard /> },
@@ -159,13 +163,15 @@ const adminPages = [
 
 const rollerPages = [
   { path: '/roller/orders', element: <RollerOrders /> },
-  { path: '/roller/placements', element: <RollerPlacements /> }
+  { path: '/roller/placements', element: <RollerPlacements /> },
+  { path: '/roller/shade-cards', element: <RollerShadeCards /> }
 ];
 
 const accountsPages = [
   { path: '/accounts/dashboard', element: <AccountsDashboard /> },
   { path: '/accounts/orders', element: <AccountsOrders /> },
-  { path: '/accounts/items', element: <AccountsItems /> }
+  { path: '/accounts/items', element: <AccountsItems /> },
+  { path: '/accounts/shade-cards', element: <AccountsShadeCards /> }
 ];
 
 const crmPages = [

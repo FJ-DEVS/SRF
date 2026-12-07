@@ -52,6 +52,7 @@ const tallyRoutes = require('./routes/tally');
 const viewerRoutes = require('./routes/viewer');
 const closingStockRoutes = require('./routes/closingStock');
 const stockHealthRoutes = require('./routes/stockHealth');
+const shadeCardRoutes = require('./routes/shadeCard');
 const { startClosingStockSnapshots } = require('./utils/closingStock');
 const Category = require('./models/Category');
 
@@ -81,6 +82,7 @@ app.use('/api/tally', tallyRoutes);
 app.use('/api/viewers', viewerRoutes);
 app.use('/api/closing-stock', closingStockRoutes);
 app.use('/api/stock-health', stockHealthRoutes);
+app.use('/api/shade-cards', shadeCardRoutes);
 
 async function seedCategories() {
   const defaults = ['0.8mm', '1mm', '3mm', '0.72mm'];
