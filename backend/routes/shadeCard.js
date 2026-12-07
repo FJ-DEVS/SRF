@@ -28,7 +28,8 @@ router.get('/recipient-types', roleAuth('admin', 'roller', 'accounts', 'salesman
 router.get('/orders/summary', roleAuth('admin', 'accounts'), controller.getSummary);
 router.get('/orders', readAuth, controller.listOrders);
 router.get('/orders/:id', readAuth, controller.getOrder);
-router.post('/orders', salesmanAuth, controller.createOrder);
+// Salesmen order for themselves; the admin for a salesman or the office
+router.post('/orders', roleAuth('admin', 'salesman'), controller.createOrder);
 router.put('/orders/:id/status', staffAuth, controller.updateStatus);
 router.put('/orders/:id/payment', roleAuth('admin', 'accounts'), controller.updatePayment);
 router.put('/orders/:id/cancel', roleAuth('admin', 'salesman'), controller.cancelOrder);

@@ -44,10 +44,12 @@ const shadeCardOrderSchema = new mongoose.Schema({
     required: true,
     unique: true
   },
+  // Null on an order the admin placed for the office — it used no salesman's
+  // allocation, and salesmanName reads "Office"
   salesman: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Salesman',
-    required: true,
+    default: null,
     index: true
   },
   salesmanName: {

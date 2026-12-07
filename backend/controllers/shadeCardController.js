@@ -32,6 +32,9 @@ const DISPATCH_STATUSES = ['pending', 'packed', 'dispatched', 'delivered'];
 
 const MAX_LINE_QUANTITY = 1000;
 
+// Shown as the salesman on orders the admin places for the office
+const OFFICE = 'Office';
+
 const notify = () => {
   try {
     getIO().emit('shade_cards_updated');
@@ -267,6 +270,8 @@ const buildOrderQuery = (req) => {
   // A salesman sees only their own orders
   if (req.user.role === 'salesman') {
     query.salesman = req.user.id;
+  } else if (salesman === 'office') {
+    query.salesman = null;
   } else if (salesman && mongoose.isValidObjectId(salesman)) {
     query.salesman = salesman;
   }
@@ -400,13 +405,24 @@ const resolveLines = async (rawItems) => {
   return { lines, total: lines.reduce((sum, l) => sum + l.quantity, 0) };
 };
 
-// A salesman places a shade card order
+// A salesman places a shade card order for themselves. The admin places one
+// for a salesman — it uses that salesman's allocation — or, with no salesman,
+// for the office, which uses no allocation at all.
 exports.createOrder = async (req, res) => {
-  const salesmanId = req.user.id;
+  const isAdmin = req.user.role === 'admin';
+  let salesmanId = isAdmin ? null : req.user.id;
   let reserved = 0;
 
   try {
     const body = req.body || {};
+
+    if (isAdmin) {
+      const chosen = text(body.salesman || body.salesmanId);
+      if (chosen) {
+        if (!mongoose.isValidObjectId(chosen)) return fail(res, 400, 'Salesman not found');
+        salesmanId = chosen;
+      }
+    }
 
     const recipientType = await canonicalType(body.recipientType);
     if (!recipientType) return fail(res, 400, 'Choose the customer type');
@@ -420,9 +436,12 @@ exports.createOrder = async (req, res) => {
       const customerId = text(body.customer || body.customerId);
       if (!mongoose.isValidObjectId(customerId)) return fail(res, 400, 'Choose the customer');
 
-      const allowed = await allowedCustomerIds(salesmanId);
-      if (allowed && !allowed.map(String).includes(customerId)) {
-        return fail(res, 403, 'You are not assigned to this customer');
+      // A salesman is held to their own customers; the admin is not
+      if (!isAdmin) {
+        const allowed = await allowedCustomerIds(salesmanId);
+        if (allowed && !allowed.map(String).includes(customerId)) {
+          return fail(res, 403, 'You are not assigned to this customer');
+        }
       }
       customer = await Customer.findById(customerId).select('name phone').lean();
       if (!customer) return fail(res, 400, 'Customer not found');
@@ -454,40 +473,47 @@ exports.createOrder = async (req, res) => {
     }
 
     // Take the cards out of the allocation in one step, so two orders sent at
-    // once can never both squeeze into the last few cards
-    const salesman = await Salesman.findOneAndUpdate(
-      {
-        _id: salesmanId,
-        $expr: {
-          $lte: [
-            { $add: [{ $ifNull: ['$shadeCardsUsed', 0] }, total] },
-            { $ifNull: ['$shadeCardQuota', 0] }
-          ]
-        }
-      },
-      { $inc: { shadeCardsUsed: total } },
-      { new: true }
-    ).select('name shadeCardQuota shadeCardsUsed');
+    // once can never both squeeze into the last few cards. An office order
+    // (admin, no salesman) has no allocation to take from.
+    let salesman = null;
+    if (salesmanId) {
+      salesman = await Salesman.findOneAndUpdate(
+        {
+          _id: salesmanId,
+          $expr: {
+            $lte: [
+              { $add: [{ $ifNull: ['$shadeCardsUsed', 0] }, total] },
+              { $ifNull: ['$shadeCardQuota', 0] }
+            ]
+          }
+        },
+        { $inc: { shadeCardsUsed: total } },
+        { new: true }
+      ).select('name shadeCardQuota shadeCardsUsed');
 
-    if (!salesman) {
-      const current = await Salesman.findById(salesmanId).select('shadeCardQuota shadeCardsUsed').lean();
-      if (!current) return fail(res, 404, 'Salesman not found');
-      const { quota, remaining } = allocationOf(current);
-      return res.status(400).json({
-        success: false,
-        code: 'SHADE_CARD_LIMIT',
-        message: quota === 0
-          ? 'No shade cards have been allocated to you yet. Please contact the admin.'
-          : `You have only ${remaining} shade card(s) left of your ${quota}. This order needs ${total}.`,
-        data: allocationOf(current)
-      });
+      if (!salesman) {
+        const current = await Salesman.findById(salesmanId).select('name shadeCardQuota shadeCardsUsed').lean();
+        if (!current) return fail(res, 404, 'Salesman not found');
+        const { quota, remaining } = allocationOf(current);
+        const who = isAdmin ? `${current.name} has` : 'You have';
+        return res.status(400).json({
+          success: false,
+          code: 'SHADE_CARD_LIMIT',
+          message: quota === 0
+            ? (isAdmin
+              ? `No shade cards have been allocated to ${current.name} yet. Raise the allocation, or place it as an office order.`
+              : 'No shade cards have been allocated to you yet. Please contact the admin.')
+            : `${who} only ${remaining} shade card(s) left of ${quota}. This order needs ${total}.`,
+          data: allocationOf(current)
+        });
+      }
+      reserved = total;
     }
-    reserved = total;
 
     const order = await ShadeCardOrder.create({
       orderNumber: await nextOrderNumber(),
-      salesman: salesman._id,
-      salesmanName: salesman.name,
+      salesman: salesman?._id || null,
+      salesmanName: salesman?.name || OFFICE,
       recipientType,
       customer: customer?._id || null,
       recipientName,
@@ -501,7 +527,11 @@ exports.createOrder = async (req, res) => {
       cargoName: cargo?.name || '',
       notes: text(body.notes),
       status: 'pending',
-      statusHistory: [{ status: 'pending', byRole: 'salesman', byName: salesman.name }]
+      statusHistory: [{
+        status: 'pending',
+        byRole: req.user.role,
+        byName: isAdmin ? actorName(req.user) : salesman.name
+      }]
     });
     reserved = 0;
 
@@ -510,23 +540,26 @@ exports.createOrder = async (req, res) => {
       success: true,
       message: 'Shade card order placed',
       data: order,
-      allocation: allocationOf(salesman)
+      allocation: salesman ? allocationOf(salesman) : null
     });
   } catch (error) {
     // The order never saved — give the cards back
-    if (reserved) {
+    if (reserved && salesmanId) {
       await Salesman.updateOne({ _id: salesmanId }, { $inc: { shadeCardsUsed: -reserved } }).catch(() => {});
     }
     serverError(res, 'Create shade card order', error);
   }
 };
 
-const giveBack = (order) =>
-  Salesman.updateOne(
+// Office orders took no cards from anyone, so there is nothing to give back
+const giveBack = async (order) => {
+  if (!order.salesman) return;
+  await Salesman.updateOne(
     { _id: order.salesman },
     [{ $set: { shadeCardsUsed: { $max: [{ $subtract: [{ $ifNull: ['$shadeCardsUsed', 0] }, order.totalQuantity] }, 0] } } }],
     { updatePipeline: true }
   );
+};
 
 // Move an order along: pending → packed → dispatched → delivered. Rollers,
 // accounts managers and the admin may set any of these (to put a slip right);

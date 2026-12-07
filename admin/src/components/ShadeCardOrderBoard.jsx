@@ -25,8 +25,10 @@ import {
   Undo2,
   Ban,
   Trash2,
-  IndianRupee
+  IndianRupee,
+  Plus
 } from 'lucide-react';
+import ShadeCardOrderForm from './ShadeCardOrderForm';
 
 const TABS = [
   { key: 'open', label: 'Open' },
@@ -106,6 +108,7 @@ const ShadeCardOrderBoard = ({ role }) => {
   const [detail, setDetail] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [alert, setAlert] = useState(null);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 300);
@@ -330,7 +333,7 @@ const ShadeCardOrderBoard = ({ role }) => {
               <select value={salesman} onChange={(e) => setSalesman(e.target.value)} className="w-full lg:w-44">
                 <option value="">All salesmen</option>
                 {salesmen.map((s) => (
-                  <option key={s.salesman} value={s.salesman}>{s.name}</option>
+                  <option key={s.salesman || 'office'} value={s.salesman || 'office'}>{s.name || 'Office'}</option>
                 ))}
               </select>
               <select value={recipientType} onChange={(e) => setRecipientType(e.target.value)} className="w-full lg:w-44">
@@ -358,8 +361,14 @@ const ShadeCardOrderBoard = ({ role }) => {
                 Clear
               </button>
             )}
+            {isAdmin && (
+              <button onClick={() => setCreating(true)} className="srf-btn srf-btn-primary">
+                <Plus className="h-4 w-4" />
+                New order
+              </button>
+            )}
             {canExport && (
-              <button onClick={handleExport} disabled={exporting} className="srf-btn srf-btn-primary">
+              <button onClick={handleExport} disabled={exporting} className="srf-btn srf-btn-secondary">
                 <Download className="h-4 w-4" />
                 {exporting ? 'Exporting…' : 'Export Excel'}
               </button>
@@ -519,6 +528,18 @@ const ShadeCardOrderBoard = ({ role }) => {
         </div>
       )}
 
+      {creating && (
+        <ShadeCardOrderForm
+          onClose={() => setCreating(false)}
+          onPlaced={(order) => {
+            setCreating(false);
+            setTab('open');
+            load({ silent: true });
+            setAlert({ title: 'Order placed', message: `${order.orderNumber} for ${order.recipientName} has been placed.`, type: 'success' });
+          }}
+        />
+      )}
+
       <ConfirmModal
         isOpen={Boolean(confirm)}
         onClose={() => setConfirm(null)}
@@ -526,8 +547,8 @@ const ShadeCardOrderBoard = ({ role }) => {
         title={confirm?.kind === 'cancel' ? 'Cancel this order?' : 'Delete this order?'}
         message={
           confirm?.kind === 'cancel'
-            ? `${confirm?.order.orderNumber} will be cancelled and its ${confirm?.order.totalQuantity} shade card(s) go back to ${confirm?.order.salesmanName}'s allocation.`
-            : `${confirm?.order.orderNumber} will be removed for good.${confirm?.order.status !== 'cancelled' ? ` Its ${confirm?.order.totalQuantity} shade card(s) go back to ${confirm?.order.salesmanName}'s allocation.` : ''}`
+            ? `${confirm?.order.orderNumber} will be cancelled.${confirm?.order.salesman ? ` Its ${confirm?.order.totalQuantity} shade card(s) go back to ${confirm?.order.salesmanName}'s allocation.` : ''}`
+            : `${confirm?.order.orderNumber} will be removed for good.${confirm?.order.salesman && confirm?.order.status !== 'cancelled' ? ` Its ${confirm?.order.totalQuantity} shade card(s) go back to ${confirm?.order.salesmanName}'s allocation.` : ''}`
         }
         type={confirm?.kind === 'cancel' ? 'warning' : 'danger'}
         confirmLabel={confirm?.kind === 'cancel' ? 'Cancel order' : 'Delete'}
