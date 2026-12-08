@@ -7,8 +7,7 @@ import AlertModal from './AlertModal';
 import {
   SHADE_CARD_STATUS,
   PAYMENT_STATUS,
-  nextStep,
-  prevStep,
+  movesFor,
   formatDateTime,
   exportShadeCardOrders
 } from '../utils/shadeCards';
@@ -33,6 +32,7 @@ import ShadeCardOrderForm from './ShadeCardOrderForm';
 const TABS = [
   { key: 'open', label: 'Open' },
   { key: 'pending', label: 'Pending' },
+  { key: 'to_pack', label: 'To pack' },
   { key: 'packed', label: 'Packed' },
   { key: 'dispatched', label: 'Dispatched' },
   { key: 'delivered', label: 'Delivered' },
@@ -42,8 +42,9 @@ const TABS = [
 
 const tabCount = (key, counts) => {
   if (!counts) return null;
-  if (key === 'open') return counts.pending + counts.packed + counts.dispatched;
-  if (key === 'active') return counts.pending + counts.packed + counts.dispatched + counts.delivered;
+  const open = counts.pending + counts.to_pack + counts.packed + counts.dispatched;
+  if (key === 'open') return open;
+  if (key === 'active') return open + counts.delivered;
   return counts[key];
 };
 
@@ -230,7 +231,7 @@ const ShadeCardOrderBoard = ({ role }) => {
   const filtered = Boolean(search || salesman || recipientType || paymentStatus || from || to);
 
   const actions = (order, { large = false } = {}) => {
-    const next = nextStep(order.status);
+    const { next, back } = movesFor(role, order.status);
     const busy = busyId === order._id;
     const size = large ? 'px-3.5 py-2 text-sm' : 'px-3 py-1.5 text-xs';
     return (
@@ -245,15 +246,15 @@ const ShadeCardOrderBoard = ({ role }) => {
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         )}
-        {large && prevStep(order.status) && (
+        {large && back && (
           <button
             disabled={busy}
-            onClick={() => setStatus(order, prevStep(order.status))}
+            onClick={() => setStatus(order, back)}
             className={`inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 ${size}`}
             title="Move back one step"
           >
             <Undo2 className="h-3.5 w-3.5" />
-            Back to {SHADE_CARD_STATUS[prevStep(order.status)].label.toLowerCase()}
+            Back to {SHADE_CARD_STATUS[back].label.toLowerCase()}
           </button>
         )}
         {canPay && order.status !== 'cancelled' && (
@@ -270,7 +271,7 @@ const ShadeCardOrderBoard = ({ role }) => {
             {order.paymentStatus === 'paid' ? 'Mark not paid' : 'Mark paid'}
           </button>
         )}
-        {isAdmin && large && ['pending', 'packed', 'dispatched'].includes(order.status) && (
+        {isAdmin && large && ['pending', 'to_pack', 'packed', 'dispatched'].includes(order.status) && (
           <button
             disabled={busy}
             onClick={() => setConfirm({ kind: 'cancel', order })}

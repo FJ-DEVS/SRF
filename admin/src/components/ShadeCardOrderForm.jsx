@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import api, { fetchAll } from '../utils/api';
 import { X, Minus, Plus, Search, Check } from 'lucide-react';
 
-const END_CUSTOMER = 'End Customer';
+// A shop is one of our customers, picked from the list
+const SHOP = 'Shop';
 const OTHER = 'Other';
 const OFFICE = 'office';
 
@@ -31,7 +32,7 @@ const CustomerPicker = ({ customers, value, onChange, invalid }) => {
         <input
           type="text"
           value={open ? query : value?.name || ''}
-          placeholder="Search customer by name or phone…"
+          placeholder="Search shop by name or phone…"
           onFocus={() => { setOpen(true); setQuery(''); }}
           onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
           className={`w-full !pl-9 ${invalid ? '!border-rose-400' : ''}`}
@@ -40,7 +41,7 @@ const CustomerPicker = ({ customers, value, onChange, invalid }) => {
       {open && (
         <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
           {shown.length === 0 ? (
-            <li className="px-3 py-2 text-xs text-slate-400">No customers found</li>
+            <li className="px-3 py-2 text-xs text-slate-400">No shops found</li>
           ) : (
             shown.map((c) => (
               <li key={c._id}>
@@ -105,8 +106,13 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
 
   const total = Object.values(qty).reduce((s, n) => s + n, 0);
   const chosen = salesmen.find((s) => s._id === salesman);
-  const limit = chosen ? chosen.remaining : Infinity;
-  const left = limit - total;
+  // Cards left for the chosen salesman, card by card, after what this form
+  // already adds; an office order has no limit
+  const leftFor = (cardId) => {
+    if (!chosen) return Infinity;
+    const a = chosen.cards.find((c) => String(c.shadeCard) === String(cardId));
+    return (a?.remaining || 0) - (qty[cardId] || 0);
+  };
   const typeOptions = useMemo(() => [...types.filter((t) => t !== OTHER), OTHER], [types]);
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
@@ -123,8 +129,8 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
 
     const recipientType = type === OTHER ? otherType.trim() : type;
     if (!recipientType) return setError('Choose the customer type');
-    if (type === END_CUSTOMER && !customer) return setError('Choose the customer');
-    if (type !== END_CUSTOMER && !form.recipientName.trim()) return setError('Enter the name');
+    if (type === SHOP && !customer) return setError('Choose the shop from the customer list');
+    if (type !== SHOP && !form.recipientName.trim()) return setError('Enter the name');
     if (!form.town.trim()) return setError('Enter the town / locality');
     if (!form.mobile.trim()) return setError('Enter the mobile number');
     if (!form.address.trim()) return setError('Enter the full address for dispatch');
@@ -135,8 +141,8 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
       const res = await api.post('/shade-cards/orders', {
         salesman: salesman === OFFICE ? null : salesman,
         recipientType,
-        customer: type === END_CUSTOMER ? customer._id : undefined,
-        recipientName: type === END_CUSTOMER ? undefined : form.recipientName.trim(),
+        customer: type === SHOP ? customer._id : undefined,
+        recipientName: type === SHOP ? undefined : form.recipientName.trim(),
         town: form.town.trim(),
         mobile: form.mobile.trim(),
         address: form.address.trim(),
@@ -197,9 +203,9 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
               )}
             </div>
 
-            {type === END_CUSTOMER ? (
+            {type === SHOP ? (
               <div>
-                <label className="mb-1.5 block">Customer</label>
+                <label className="mb-1.5 block">Shop</label>
                 <CustomerPicker customers={customers} value={customer} onChange={pickCustomer} invalid={tried && !customer} />
               </div>
             ) : type ? (
@@ -228,7 +234,7 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
 
             <div>
               <label className="mb-1.5 block">
-                Shade cards required <span className="font-normal text-slate-400">· {total} selected{chosen ? ` · ${Math.max(left, 0)} left for ${chosen.name}` : ''}</span>
+                Shade cards required <span className="font-normal text-slate-400">· {total} selected{chosen ? ` · up to what ${chosen.name} has left of each` : ''}</span>
               </label>
               {cards.length === 0 ? (
                 <p className="text-xs text-slate-400">No active shade cards. Add them on the Shade cards tab first.</p>
@@ -236,9 +242,13 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
                 <ul className={`divide-y divide-slate-100 rounded-lg border ${tried && total === 0 ? 'border-rose-400' : 'border-slate-200'}`}>
                   {cards.map((c) => {
                     const n = qty[c._id] || 0;
+                    const left = leftFor(c._id);
                     return (
                       <li key={c._id} className="flex items-center gap-3 px-3 py-2">
-                        <span className={`flex-1 text-sm font-medium ${n ? 'text-indigo-700' : 'text-slate-800'}`}>{c.name}</span>
+                        <span className="flex-1">
+                          <span className={`block text-sm font-medium ${n ? 'text-indigo-700' : 'text-slate-800'}`}>{c.name}</span>
+                          {chosen && <span className="block text-xs text-slate-400">{Math.max(left, 0)} left</span>}
+                        </span>
                         <button type="button" disabled={!n} onClick={() => setQty({ ...qty, [c._id]: n - 1 })}
                           className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 disabled:opacity-40">
                           <Minus className="h-4 w-4" />

@@ -21,6 +21,12 @@ router.get('/allocations', authMiddleware, controller.listAllocations);
 router.put('/allocations/:salesmanId', authMiddleware, controller.setAllocation);
 router.get('/my-allocation', salesmanAuth, controller.myAllocation);
 
+// Stock: shade cards that came in, and what is in hand / free per card
+router.get('/stock', authMiddleware, controller.getStock);
+router.get('/receipts', authMiddleware, controller.listReceipts);
+router.post('/receipts', authMiddleware, controller.createReceipt);
+router.delete('/receipts/:id', authMiddleware, controller.deleteReceipt);
+
 // Customer types offered on the order form
 router.get('/recipient-types', roleAuth('admin', 'roller', 'accounts', 'salesman'), controller.listRecipientTypes);
 

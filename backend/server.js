@@ -206,7 +206,48 @@ async function migrateCustomerAppLogins() {
   await require('./models/Customer').createIndexes();
 }
 
+// Shade cards first shipped with "End Customer" (picked from the customer
+// list) and "Dealer" as customer types; both are now "Shop". And a salesman's
+// allocation was one total for every card; it is now per card. A total can't
+// be split between cards, so each card a salesman already has on live orders
+// gets an allocation equal to what is on them (nothing left to order) — the
+// admin sets the real per-card numbers in Admin → Shade Cards.
+async function migrateShadeCards() {
+  const ShadeCardOrder = require('./models/ShadeCardOrder');
+  const renamed = await ShadeCardOrder.updateMany(
+    { recipientType: { $in: ShadeCardOrder.LEGACY_SHOP_TYPES } },
+    { $set: { recipientType: ShadeCardOrder.SHOP } }
+  );
+  if (renamed.modifiedCount) {
+    console.warn(`Renamed ${renamed.modifiedCount} shade card order(s) from End Customer / Dealer to Shop`);
+  }
+
+  const salesmen = mongoose.connection.collection('salesmen');
+  const legacy = await salesmen
+    .find({ $or: [{ shadeCardQuota: { $exists: true } }, { shadeCardsUsed: { $exists: true } }] })
+    .toArray();
+  for (const s of legacy) {
+    const used = await ShadeCardOrder.aggregate([
+      { $match: { salesman: s._id, status: { $ne: 'cancelled' } } },
+      { $unwind: '$items' },
+      { $group: { _id: '$items.shadeCard', used: { $sum: '$items.quantity' } } }
+    ]);
+    const allocations = used.map((u) => ({ shadeCard: u._id, quota: u.used, used: u.used }));
+    await salesmen.updateOne(
+      { _id: s._id },
+      { $set: { shadeCardAllocations: allocations }, $unset: { shadeCardQuota: 1, shadeCardsUsed: 1 } }
+    );
+    if (s.shadeCardQuota) {
+      console.warn(
+        `Shade cards: ${s.name} had ${s.shadeCardQuota} card(s) allocated in total — ` +
+        'set them per card in Admin → Shade Cards → Salesman allocation'
+      );
+    }
+  }
+}
+
 mongoose.connection.once('open', () => {
+  migrateShadeCards().catch(console.error);
   seedCategories().catch(console.error);
   migratePlacementCapacity().catch(console.error);
   migrateSchemaAllocations().catch(console.error);

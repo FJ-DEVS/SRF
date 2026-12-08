@@ -7,13 +7,15 @@ import ConfirmModal from '../components/ConfirmModal';
 import AlertModal from '../components/AlertModal';
 import ShadeCardOrderBoard from '../components/ShadeCardOrderBoard';
 import ShadeCardSummary from '../components/ShadeCardSummary';
+import ShadeCardStock from '../components/ShadeCardStock';
 import { Plus, Edit2, Trash2, X, Search, Layers, Users } from 'lucide-react';
 
 const TABS = [
   { key: 'orders', label: 'Orders' },
   { key: 'summary', label: 'Summary' },
   { key: 'cards', label: 'Shade cards' },
-  { key: 'allocations', label: 'Salesman allocation' }
+  { key: 'allocations', label: 'Salesman allocation' },
+  { key: 'stock', label: 'Stock' }
 ];
 
 const Spinner = () => (
@@ -200,13 +202,13 @@ const CardsTab = () => {
   );
 };
 
-// ── How many shade cards each salesman may hand out ────────────────────────
+// ── How many of each shade card each salesman may hand out ─────────────────
 const AllocationsTab = () => {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
-  const [quota, setQuota] = useState('');
+  const [quotas, setQuotas] = useState({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -224,18 +226,48 @@ const AllocationsTab = () => {
   useEffect(() => { load(); }, [load]);
   useShadeCardEvents(load);
 
+  // Every card that shows in any row, in list order — the table's columns
+  const columns = [];
+  const seen = new Set();
+  rows.forEach((r) => r.cards.forEach((c) => {
+    const id = String(c.shadeCard);
+    if (!seen.has(id)) { seen.add(id); columns.push({ id, name: c.name }); }
+  }));
+
+  // Free stock per card (in stock, not with any salesman) — raising an
+  // allocation takes from it
+  const [free, setFree] = useState({});
+
   const open = (row) => {
     setEditing(row);
-    setQuota(String(row.quota));
+    setQuotas(Object.fromEntries(row.cards.map((c) => [String(c.shadeCard), String(c.quota)])));
     setError('');
+    api.get('/shade-cards/stock')
+      .then((res) => setFree(Object.fromEntries((res.data.data || []).map((s) => [String(s.shadeCard), s.free]))))
+      .catch(() => setFree({}));
   };
+
+  // Why a card's new allocation can't be saved, or '' when it can
+  const problemFor = (c) => {
+    const v = quotas[String(c.shadeCard)] ?? '';
+    const n = Number(v);
+    if (v === '' || !Number.isInteger(n) || n < 0) return 'Enter a whole number';
+    if (n < c.used) return `can't be below ${c.used}`;
+    const room = Math.max(free[String(c.shadeCard)] ?? 0, 0);
+    if (n - c.quota > room) return `only ${room} more free in stock`;
+    return '';
+  };
+
+  const valid = editing && editing.cards.every((c) => !problemFor(c));
 
   const save = async (e) => {
     e.preventDefault();
     setSaving(true);
     setError('');
     try {
-      await api.put(`/shade-cards/allocations/${editing._id}`, { quota: Number(quota) });
+      await api.put(`/shade-cards/allocations/${editing._id}`, {
+        allocations: editing.cards.map((c) => ({ shadeCard: c.shadeCard, quota: Number(quotas[String(c.shadeCard)]) }))
+      });
       setEditing(null);
       load();
     } catch (err) {
@@ -245,12 +277,18 @@ const AllocationsTab = () => {
     }
   };
 
+  const addAll = (n) => setQuotas((q) => Object.fromEntries(
+    editing.cards.map((c) => {
+      const id = String(c.shadeCard);
+      const cur = Number(q[id]);
+      return [id, String((Number.isFinite(cur) ? cur : c.quota) + n)];
+    })
+  ));
+
   const term = search.trim().toLowerCase();
   const shown = term
     ? rows.filter((r) => [r.name, r.username, r.phone].some((v) => String(v || '').toLowerCase().includes(term)))
     : rows;
-  const q = Number(quota);
-  const valid = quota !== '' && Number.isInteger(q) && q >= 0;
 
   return (
     <div className="space-y-3">
@@ -259,7 +297,7 @@ const AllocationsTab = () => {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input type="text" placeholder="Search salesman…" value={search} onChange={(e) => setSearch(e.target.value)} className="w-full !pl-9" />
         </div>
-        <p className="text-xs text-slate-400 sm:ml-auto">A salesman can order shade cards only up to what is left of their allocation. Cancelled orders give the cards back.</p>
+        <p className="text-xs text-slate-400 sm:ml-auto">Each cell is cards left / allocated. A salesman can order each card only up to what is left of it; cancelled orders give the cards back.</p>
       </div>
 
       <div className="srf-card overflow-hidden">
@@ -270,76 +308,100 @@ const AllocationsTab = () => {
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400"><Users className="h-5 w-5" /></span>
             <p className="mt-3 text-sm font-semibold text-slate-700">No salesmen found</p>
           </div>
+        ) : columns.length === 0 ? (
+          <p className="px-6 py-14 text-center text-sm text-slate-500">Add shade cards on the Shade cards tab first, then allocate them here.</p>
         ) : (
-          <table className="srf-table">
-            <thead>
-              <tr>
-                <th>Salesman</th>
-                <th className="text-right">Allocated</th>
-                <th className="text-right">Used</th>
-                <th className="text-right">Left</th>
-                <th className="text-right" />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r) => (
-                <tr key={r._id} className="cursor-pointer" onClick={() => open(r)}>
-                  <td>
-                    <p className="font-semibold text-slate-900">{r.name}</p>
-                    <p className="text-xs text-slate-400">{r.phone}</p>
-                  </td>
-                  <td className="text-right font-semibold text-slate-900">{r.quota}</td>
-                  <td className="text-right text-slate-600">{r.used}</td>
-                  <td className="text-right">
-                    <span className={`srf-badge ${r.remaining > 0 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-500'}`}>{r.remaining}</span>
-                  </td>
-                  <td className="text-right">
-                    <button onClick={(e) => { e.stopPropagation(); open(r); }} className="srf-btn srf-btn-secondary !px-2.5 !py-1 text-xs">Assign</button>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="srf-table">
+              <thead>
+                <tr>
+                  <th>Salesman</th>
+                  {columns.map((c) => <th key={c.id} className="text-center">{c.name}</th>)}
+                  <th className="text-center">Total</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {shown.map((r) => {
+                  const byId = new Map(r.cards.map((c) => [String(c.shadeCard), c]));
+                  return (
+                    <tr key={r._id} className="cursor-pointer" onClick={() => open(r)}>
+                      <td>
+                        <p className="font-semibold text-slate-900">{r.name}</p>
+                        <p className="text-xs text-slate-400">{r.phone}</p>
+                      </td>
+                      {columns.map((col) => {
+                        const c = byId.get(col.id);
+                        return (
+                          <td key={col.id} className="text-center whitespace-nowrap">
+                            {c && c.quota > 0 ? (
+                              <span className={`srf-badge ${c.remaining > 0 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-500'}`}>
+                                {c.remaining} / {c.quota}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-300">—</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="text-center font-semibold text-slate-900 whitespace-nowrap">{r.remaining} / {r.quota}</td>
+                      <td className="text-right">
+                        <button onClick={(e) => { e.stopPropagation(); open(r); }} className="srf-btn srf-btn-secondary !px-2.5 !py-1 text-xs">Assign</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
       {editing && (
         <div className="srf-modal-backdrop" onClick={() => setEditing(null)}>
-          <div className="srf-modal-panel max-w-sm" onClick={(e) => e.stopPropagation()}>
+          <div className="srf-modal-panel max-w-md" onClick={(e) => e.stopPropagation()}>
             <div className="srf-modal-header">
               <h3 className="srf-modal-title">Shade cards for {editing.name}</h3>
               <button onClick={() => setEditing(null)} className="srf-icon-btn"><X className="h-5 w-5" /></button>
             </div>
-            <form id="allocation-form" onSubmit={save} className="srf-modal-body space-y-4">
-              <div>
-                <label className="mb-1.5 block">Total shade cards allocated</label>
-                <input
-                  type="number"
-                  min={editing.used}
-                  step="1"
-                  required
-                  autoFocus
-                  value={quota}
-                  onChange={(e) => setQuota(e.target.value)}
-                  className="w-full"
-                />
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {[1, 5, 10].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setQuota(String((valid ? q : editing.quota) + n))}
-                      className="srf-chip"
-                    >
-                      +{n}
-                    </button>
-                  ))}
-                </div>
+            <form id="allocation-form" onSubmit={save} className="srf-modal-body space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-slate-500">Add to every card:</span>
+                {[1, 5, 10].map((n) => (
+                  <button key={n} type="button" onClick={() => addAll(n)} className="srf-chip">+{n}</button>
+                ))}
               </div>
-              <p className="text-xs text-slate-500">
-                Already used on orders: <span className="font-semibold text-slate-800">{editing.used}</span>
-                {valid && <> · will have <span className="font-semibold text-slate-800">{Math.max(q - editing.used, 0)}</span> left</>}
-              </p>
+              <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                {editing.cards.map((c) => {
+                  const id = String(c.shadeCard);
+                  const v = quotas[id] ?? '';
+                  const n = Number(v);
+                  const problem = problemFor(c);
+                  const bad = Boolean(problem);
+                  const room = Math.max((free[id] ?? 0) - Math.max(n - c.quota, 0), 0);
+                  return (
+                    <li key={id} className="flex items-center gap-3 px-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className={`text-sm font-semibold ${c.isActive ? 'text-slate-800' : 'text-slate-400'}`}>
+                          {c.name}{!c.isActive && <span className="ml-1 text-[11px] font-normal">(hidden)</span>}
+                        </p>
+                        <p className={`text-xs ${bad && v !== '' ? 'text-rose-600' : 'text-slate-400'}`}>
+                          {c.used} on orders{bad ? ` · ${problem}` : ` · ${n - c.used} left · ${room} free in stock`}
+                        </p>
+                      </div>
+                      <input
+                        type="number"
+                        min={c.used}
+                        step="1"
+                        value={v}
+                        onChange={(e) => setQuotas({ ...quotas, [id]: e.target.value })}
+                        className={`w-24 text-right ${bad ? '!border-rose-400' : ''}`}
+                        aria-label={`${c.name} allocated`}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
               {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</p>}
             </form>
             <div className="srf-modal-footer">
@@ -379,6 +441,7 @@ const ShadeCards = () => {
       {tab === 'summary' && <ShadeCardSummary />}
       {tab === 'cards' && <CardsTab />}
       {tab === 'allocations' && <AllocationsTab />}
+      {tab === 'stock' && <ShadeCardStock />}
     </div>
   );
 };

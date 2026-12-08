@@ -43,19 +43,23 @@ const salesmanSchema = new mongoose.Schema({
     type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Cargo' }],
     default: undefined
   },
-  // Shade cards the admin has handed this salesman, and how many of them are
-  // on orders that are not cancelled. A new shade card order fits only while
-  // shadeCardsUsed + its cards <= shadeCardQuota (see shadeCardController).
-  shadeCardQuota: {
-    type: Number,
-    default: 0,
-    min: [0, 'Shade card allocation cannot be negative']
+  // Shade cards the admin has handed this salesman, card by card (0.8mm: 5,
+  // 1mm: 5 …), and how many of each are on orders that are not cancelled. An
+  // order fits only while every card on it stays within its own quota (see
+  // shadeCardController). A card with no entry has a quota of 0.
+  shadeCardAllocations: {
+    type: [{
+      _id: false,
+      shadeCard: { type: mongoose.Schema.Types.ObjectId, ref: 'ShadeCard', required: true },
+      quota: { type: Number, default: 0, min: [0, 'Shade card allocation cannot be negative'] },
+      used: { type: Number, default: 0, min: 0 }
+    }],
+    default: []
   },
-  shadeCardsUsed: {
-    type: Number,
-    default: 0,
-    min: 0
-  },
+  // LEGACY — one total for every card, from before allocations were per card.
+  // server.js moves these into shadeCardAllocations on start and unsets them.
+  shadeCardQuota: { type: Number, default: undefined },
+  shadeCardsUsed: { type: Number, default: undefined },
   createdAt: {
     type: Date,
     default: Date.now

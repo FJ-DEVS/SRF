@@ -1,14 +1,20 @@
 const mongoose = require('mongoose');
 
-// Dispatch steps a shade card order moves through. "cancelled" is final and
-// gives the cards back to the salesman's allocation.
-const SHADE_CARD_STATUSES = ['pending', 'packed', 'dispatched', 'delivered', 'cancelled'];
+// Steps a shade card order moves through, as a sell order does: a new order
+// waits on the accounts manager (pending), who sends it to the rollers to pack
+// (to_pack); the rollers pack it (packed); the accounts manager marks it
+// dispatched and delivered. "cancelled" is final and gives the cards back to
+// the salesman's allocation.
+const SHADE_CARD_STATUSES = ['pending', 'to_pack', 'packed', 'dispatched', 'delivered', 'cancelled'];
 const PAYMENT_STATUSES = ['not_paid', 'paid'];
 
-// Who the cards are for. "End Customer" is picked from the customer list; any
+// Who the cards are for. A "Shop" is picked from our customer list; every
 // other type is typed in, and types typed in before are offered again.
-const DEFAULT_RECIPIENT_TYPES = ['End Customer', 'Dealer', 'Contractor', 'Interior Designer', 'Architect'];
-const END_CUSTOMER = 'End Customer';
+const SHOP = 'Shop';
+const DEFAULT_RECIPIENT_TYPES = [SHOP, 'Contractor', 'Interior Designer', 'Architect', 'Customer'];
+// Types from the first version, now folded into "Shop". Older app builds may
+// still send them; server.js renames them on stored orders.
+const LEGACY_SHOP_TYPES = ['End Customer', 'Dealer'];
 
 // One shade card on the order. The name is copied in so the order still reads
 // right after the card is renamed or deleted.
@@ -63,7 +69,7 @@ const shadeCardOrderSchema = new mongoose.Schema({
     trim: true,
     maxlength: [60, 'Customer type is too long']
   },
-  // Set only when recipientType is "End Customer"
+  // Set when recipientType is "Shop" — the customer picked from the list
   customer: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Customer',
@@ -169,5 +175,6 @@ module.exports = mongoose.model('ShadeCardOrder', shadeCardOrderSchema);
 module.exports.SHADE_CARD_STATUSES = SHADE_CARD_STATUSES;
 module.exports.PAYMENT_STATUSES = PAYMENT_STATUSES;
 module.exports.DEFAULT_RECIPIENT_TYPES = DEFAULT_RECIPIENT_TYPES;
-module.exports.END_CUSTOMER = END_CUSTOMER;
+module.exports.SHOP = SHOP;
+module.exports.LEGACY_SHOP_TYPES = LEGACY_SHOP_TYPES;
 module.exports.nextOrderNumber = nextOrderNumber;

@@ -1,15 +1,41 @@
 import * as XLSX from 'xlsx';
 import { fetchAll } from './api';
 
-// Dispatch steps of a shade card order, in order. "cancelled" is final.
-export const SHADE_CARD_STEPS = ['pending', 'packed', 'dispatched', 'delivered'];
+// Steps of a shade card order, in order, as a sell order moves: the accounts
+// manager sends a pending order to be packed, a roller packs it, the
+// accounts manager dispatches and delivers it. "cancelled" is final.
+export const SHADE_CARD_STEPS = ['pending', 'to_pack', 'packed', 'dispatched', 'delivered'];
 
 export const SHADE_CARD_STATUS = {
   pending: { label: 'Pending', badge: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200', action: null },
+  to_pack: { label: 'To pack', badge: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200', action: 'Send to pack' },
   packed: { label: 'Packed', badge: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200', action: 'Mark packed' },
   dispatched: { label: 'Dispatched', badge: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200', action: 'Mark dispatched' },
   delivered: { label: 'Delivered', badge: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200', action: 'Mark delivered' },
   cancelled: { label: 'Cancelled', badge: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200', action: null }
+};
+
+// The moves each kind of staff may make (the server holds them to the same);
+// the admin may make any. { from: [forward, back] }
+const ROLE_MOVES = {
+  roller: { to_pack: ['packed', null], packed: [null, 'to_pack'] },
+  accounts: {
+    pending: ['to_pack', null],
+    to_pack: [null, 'pending'],
+    packed: ['dispatched', null],
+    dispatched: ['delivered', 'packed'],
+    delivered: [null, 'dispatched']
+  }
+};
+
+// The step forward and back this role may take from `status`, or null
+export const movesFor = (role, status) => {
+  const own = ROLE_MOVES[role];
+  if (own) {
+    const [next, back] = own[status] || [null, null];
+    return { next, back };
+  }
+  return { next: nextStep(status), back: prevStep(status) };
 };
 
 export const PAYMENT_STATUS = {
@@ -68,7 +94,7 @@ export const exportShadeCardOrders = async (params = {}) => {
     'Order No',
     'Name of the Salesman',
     'Customer Type',
-    'Name of the Customer/Interior/Contractor/Architect/Dealer',
+    'Name of the Shop/Contractor/Interior Designer/Architect/Customer',
     'Town/Locality',
     'Mobile Number',
     'Full Address for Dispatching',

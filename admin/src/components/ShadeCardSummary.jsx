@@ -88,12 +88,16 @@ const ShadeCardSummary = () => {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Orders" value={data.totals.orders} sub={`${s.cancelled.orders} cancelled (not counted)`} />
         <Tile label="Shade cards handed out" value={data.totals.quantity} />
-        <Tile label="Waiting to dispatch" value={s.pending.orders + s.packed.orders} sub={`${s.pending.orders} pending · ${s.packed.orders} packed`} />
+        <Tile
+          label="Waiting to dispatch"
+          value={s.pending.orders + s.to_pack.orders + s.packed.orders}
+          sub={`${s.pending.orders} pending · ${s.to_pack.orders} to pack · ${s.packed.orders} packed`}
+        />
         <Tile label="Paid" value={`${data.totals.paid} / ${data.totals.orders}`} sub="orders marked paid" />
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        {['pending', 'packed', 'dispatched', 'delivered', 'cancelled'].map((k) => (
+        {['pending', 'to_pack', 'packed', 'dispatched', 'delivered', 'cancelled'].map((k) => (
           <span key={k} className={`srf-badge !normal-case ${SHADE_CARD_STATUS[k].badge}`}>
             {SHADE_CARD_STATUS[k].label}: {s[k].orders} orders · {s[k].quantity} cards
           </span>

@@ -455,6 +455,53 @@ const MAX_PAGE_SIZE = 50;
 const MAX_EXPORT = 5000;
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// This month's target for each of these customers, as the salesman targets
+// work it out: per category, last month's net pieces plus the category's
+// growth percent; the customer's whole target is those added up. Returns
+// Map(customerId → { month: { key, label }, total, categories: { name: target } })
+// — customers with no target (nothing bought last month in a category with a
+// growth set) are left out.
+const customerTargets = async (customerIds) => {
+  const out = new Map();
+  if (!customerIds.length) return out;
+  const now = new Date();
+  const thisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const before = new Date(thisMonth.getFullYear(), thisMonth.getMonth() - 1, 1);
+  const { months, start, end } = monthWindow(null, keyOf(before), keyOf(thisMonth));
+  const [beforeKey, monthKey] = months.map((m) => m.key);
+
+  const [categories, lines] = await Promise.all([
+    Category.find().select('name growthTarget').lean(),
+    soldLines({ start, end, customerIds: customerIds.map((id) => new mongoose.Types.ObjectId(id)), customerFields: 'name' })
+  ]);
+  const growthOf = new Map(categories.map((c) => [c.name, c.growthTarget ?? null]));
+
+  // [before, sold] per category, per customer
+  const per = new Map();
+  for (const line of lines) {
+    const id = line.customer?._id ? String(line.customer._id) : null;
+    if (!id) continue;
+    if (!per.has(id)) per.set(id, new Map());
+    const cats = per.get(id);
+    if (!cats.has(line.category)) cats.set(line.category, [0, 0]);
+    const cell = cats.get(line.category);
+    if (line.month === beforeKey) cell[0] += line.qty;
+    else if (line.month === monthKey) cell[1] += line.qty;
+  }
+
+  for (const [id, cats] of per) {
+    const rows = [...cats].map(([name, [b, s]]) => targetRow({ name }, b, s, growthOf.get(name) ?? null));
+    const total = summed(rows);
+    if (!total.target) continue;
+    out.set(id, {
+      month: { key: months[1].key, label: months[1].label },
+      total: total.target,
+      categories: Object.fromEntries(rows.filter((r) => r.target).map((r) => [r.name, r.target]))
+    });
+  }
+  return out;
+};
+
 // GET /orders/stats/customer-categories — admin, investor
 // GET /orders/salesman/customer-categories — a salesman, in the mobile app:
 //   always their own assigned customers, whatever `salesman` says
@@ -552,9 +599,11 @@ exports.getCustomerCategories = async (req, res) => {
       .sort(byTotal);
     const pages = Math.max(1, Math.ceil(rows.length / limit));
     const page = all ? 1 : Math.min(pages, Math.max(1, parseInt(req.query.page, 10) || 1));
-    const customers = rows.slice((page - 1) * limit, page * limit).map(({ cats, monthly, ...row }) => ({
+    const pageRows = rows.slice((page - 1) * limit, page * limit);
+    const targets = all ? null : await customerTargets(pageRows.map((r) => r.id));
+    const customers = pageRows.map(({ cats, monthly, ...row }) => ({
       ...row,
-      ...(all ? {} : { monthly }),
+      ...(all ? {} : { monthly, target: targets.get(row.id) || null }),
       categories: [...cats.values()]
         .filter(active)
         .sort(byTotal)
