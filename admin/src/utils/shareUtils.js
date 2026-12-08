@@ -62,6 +62,9 @@ const MODERN_COLOR_FN_SCAN = new RegExp(MODERN_COLOR_FN_SOURCE, 'gi');
 const COLOR_PROPERTIES = [
   ['color', 'color', 'rgb(0, 0, 0)'],
   ['webkitTextFillColor', '-webkit-text-fill-color', 'rgb(0, 0, 0)'],
+  // html2canvas reads this one too; it follows `color`, so newer browsers
+  // hand it back as oklch()
+  ['webkitTextStrokeColor', '-webkit-text-stroke-color', 'rgb(0, 0, 0)'],
   ['backgroundColor', 'background-color', 'transparent'],
   ['borderTopColor', 'border-top-color', 'transparent'],
   ['borderRightColor', 'border-right-color', 'transparent'],

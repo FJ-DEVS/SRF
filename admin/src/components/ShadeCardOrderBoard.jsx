@@ -25,9 +25,11 @@ import {
   Ban,
   Trash2,
   IndianRupee,
-  Plus
+  Plus,
+  Share2
 } from 'lucide-react';
 import ShadeCardOrderForm from './ShadeCardOrderForm';
+import ShadeCardShareModal from './ShadeCardShareModal';
 
 const TABS = [
   { key: 'open', label: 'Open' },
@@ -110,6 +112,7 @@ const ShadeCardOrderBoard = ({ role }) => {
   const [confirm, setConfirm] = useState(null);
   const [alert, setAlert] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [sharing, setSharing] = useState(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 300);
@@ -257,6 +260,14 @@ const ShadeCardOrderBoard = ({ role }) => {
             Back to {SHADE_CARD_STATUS[back].label.toLowerCase()}
           </button>
         )}
+        <button
+          onClick={() => setSharing(order)}
+          className={`inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 font-medium text-indigo-700 hover:bg-indigo-100 ${size}`}
+          title="Share as an image"
+        >
+          <Share2 className="h-3.5 w-3.5" />
+          Share
+        </button>
         {canPay && order.status !== 'cancelled' && (
           <button
             disabled={busy}
@@ -527,6 +538,14 @@ const ShadeCardOrderBoard = ({ role }) => {
             </div>
           </div>
         </div>
+      )}
+
+      {sharing && (
+        <ShadeCardShareModal
+          order={sharing}
+          onClose={() => setSharing(null)}
+          showAlert={(title, message, type) => setAlert({ title, message, type })}
+        />
       )}
 
       {creating && (
