@@ -7,6 +7,8 @@ import { fetchAll } from './api';
 export const SHADE_CARD_STEPS = ['pending', 'to_pack', 'packed', 'dispatched', 'delivered'];
 
 export const SHADE_CARD_STATUS = {
+  // A shop's own request from the app, waiting for the admin
+  requested: { label: 'Requested', badge: 'bg-fuchsia-50 text-fuchsia-700 ring-1 ring-fuchsia-200', action: null },
   pending: { label: 'Pending', badge: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200', action: null },
   to_pack: { label: 'To pack', badge: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200', action: 'Send to pack' },
   packed: { label: 'Packed', badge: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200', action: 'Mark packed' },
@@ -98,8 +100,10 @@ export const exportShadeCardOrders = async (params = {}) => {
     'Town/Locality',
     'Mobile Number',
     'Full Address for Dispatching',
+    'PIN Code',
     ...cardNames.map((n) => `Shade Cards Required [${n}]`),
     'Total Shade Cards',
+    'Boxes',
     'Product Number',
     'Cargo for Dispatch',
     'Dispatch Status',
@@ -118,8 +122,10 @@ export const exportShadeCardOrders = async (params = {}) => {
       o.town,
       o.mobile,
       o.address,
+      o.pincode || '',
       ...cardNames.map((n) => qty[n] ?? ''),
       o.totalQuantity,
+      o.boxes || '',
       o.productNumber || '',
       o.cargoName || 'No Cargo Assigned',
       (SHADE_CARD_STATUS[o.status]?.label || o.status).toUpperCase(),

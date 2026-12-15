@@ -1,28 +1,34 @@
 const Settings = require('../models/Settings');
 const { getIO } = require('../socket');
 const {
+  KINDS,
   RESTRICTED_ROLES,
   isValidTimeZone,
   describeRestriction
 } = require('../utils/orderRestriction');
 
-// GET /api/settings/order-restriction — admin: the full setting
-exports.getOrderRestriction = async (req, res) => {
+// Two windows work the same way — one closes ordering, one closes shade card
+// orders — each under its own Settings field (see utils/orderRestriction.js).
+// The handlers below are made for one kind at a time.
+
+// GET /api/settings/<kind>-restriction — admin: the full setting
+const getRestriction = (kind) => async (req, res) => {
   try {
     const settings = await Settings.getSingleton();
-    res.json({ success: true, data: describeRestriction(settings.orderRestriction) });
+    res.json({ success: true, data: describeRestriction(settings[KINDS[kind].field], new Date(), kind) });
   } catch (error) {
-    console.error('Get order restriction error:', error);
+    console.error(`Get ${kind} restriction error:`, error);
     res.status(500).json({ success: false, message: 'Internal server error' });
   }
 };
 
-// PUT /api/settings/order-restriction — admin: set, change or switch off
-exports.updateOrderRestriction = async (req, res) => {
+// PUT /api/settings/<kind>-restriction — admin: set, change or switch off
+const updateRestriction = (kind) => async (req, res) => {
   try {
+    const { field } = KINDS[kind];
     const { enabled, from, to, note, timeZone } = req.body;
     const settings = await Settings.getSingleton();
-    const current = settings.orderRestriction?.toObject?.() || {};
+    const current = settings[field]?.toObject?.() || {};
 
     const next = {
       enabled: Boolean(enabled),
@@ -52,29 +58,29 @@ exports.updateOrderRestriction = async (req, res) => {
       if (next.to && isNaN(next.to)) next.to = null;
     }
 
-    settings.orderRestriction = next;
+    settings[field] = next;
     await settings.save();
 
-    const data = describeRestriction(settings.orderRestriction);
+    const data = describeRestriction(settings[field], new Date(), kind);
     try {
-      getIO().emit('order_restriction_updated', data);
+      getIO().emit(kind === 'order' ? 'order_restriction_updated' : 'shade_card_restriction_updated', data);
     } catch (e) {
       // Socket not ready — the apps still get the answer when they ask
     }
 
-    res.json({ success: true, message: 'Order restriction saved', data });
+    res.json({ success: true, message: 'Restriction saved', data });
   } catch (error) {
-    console.error('Update order restriction error:', error);
+    console.error(`Update ${kind} restriction error:`, error);
     res.status(500).json({ success: false, message: 'Internal server error' });
   }
 };
 
-// GET /api/settings/order-restriction/status — apps: may this user order now?
+// GET /api/settings/<kind>-restriction/status — apps: may this user order now?
 // Salesmen and customers get the live window; the admin is never restricted.
-exports.getOrderRestrictionStatus = async (req, res) => {
+const getRestrictionStatus = (kind) => async (req, res) => {
   try {
     const settings = await Settings.getSingleton();
-    const data = describeRestriction(settings.orderRestriction);
+    const data = describeRestriction(settings[KINDS[kind].field], new Date(), kind);
     const applies = RESTRICTED_ROLES.includes(req.user.role);
     res.json({
       success: true,
@@ -86,7 +92,15 @@ exports.getOrderRestrictionStatus = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Get order restriction status error:', error);
+    console.error(`Get ${kind} restriction status error:`, error);
     res.status(500).json({ success: false, message: 'Internal server error' });
   }
 };
+
+exports.getOrderRestriction = getRestriction('order');
+exports.updateOrderRestriction = updateRestriction('order');
+exports.getOrderRestrictionStatus = getRestrictionStatus('order');
+
+exports.getShadeCardRestriction = getRestriction('shadeCard');
+exports.updateShadeCardRestriction = updateRestriction('shadeCard');
+exports.getShadeCardRestrictionStatus = getRestrictionStatus('shadeCard');

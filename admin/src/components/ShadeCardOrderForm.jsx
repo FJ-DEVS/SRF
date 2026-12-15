@@ -66,8 +66,12 @@ const CustomerPicker = ({ customers, value, onChange, invalid }) => {
 };
 
 // The admin places a shade card order — for a salesman, using up their
-// allocation, or for the office, using none
-const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
+// allocation, or for the office, using none. Given an `order`, it edits that
+// order's details instead: who it is for, where it goes, cargo, notes and
+// boxes. The cards on it stay as they are (cancel and re-place to change
+// them), so allocations and stock stay right.
+const ShadeCardOrderForm = ({ order = null, onClose, onPlaced }) => {
+  const isEdit = Boolean(order);
   const [loading, setLoading] = useState(true);
   const [salesmen, setSalesmen] = useState([]);
   const [cards, setCards] = useState([]);
@@ -76,10 +80,22 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
   const [cargos, setCargos] = useState([]);
 
   const [salesman, setSalesman] = useState(OFFICE);
-  const [type, setType] = useState('');
+  const [type, setType] = useState(isEdit ? order.recipientType : '');
   const [otherType, setOtherType] = useState('');
-  const [customer, setCustomer] = useState(null);
-  const [form, setForm] = useState({ recipientName: '', town: '', mobile: '', address: '', productNumber: '', cargo: '', notes: '' });
+  const [customer, setCustomer] = useState(
+    isEdit && order.customer ? { _id: String(order.customer), name: order.recipientName } : null
+  );
+  const [form, setForm] = useState({
+    recipientName: order?.recipientName || '',
+    town: order?.town || '',
+    mobile: order?.mobile || '',
+    address: order?.address || '',
+    pincode: order?.pincode || '',
+    productNumber: order?.productNumber || '',
+    cargo: order?.cargo ? String(order.cargo) : '',
+    notes: order?.notes || '',
+    boxes: order?.boxes ? String(order.boxes) : ''
+  });
   const [qty, setQty] = useState({});
   const [error, setError] = useState('');
   const [tried, setTried] = useState(false);
@@ -97,6 +113,11 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
         setSalesmen(a.data.data || []);
         setCards(c.data.data || []);
         setTypes(t.data.data || []);
+        // An order's own type that is not among the chips is shown as Other
+        if (isEdit && !(t.data.data || []).includes(order.recipientType)) {
+          setType(OTHER);
+          setOtherType(order.recipientType);
+        }
         setCustomers([...cust].sort((x, y) => x.name.localeCompare(y.name)));
         setCargos(cg);
       })
@@ -129,11 +150,39 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
 
     const recipientType = type === OTHER ? otherType.trim() : type;
     if (!recipientType) return setError('Choose the customer type');
-    if (type === SHOP && !customer) return setError('Choose the shop from the customer list');
-    if (type !== SHOP && !form.recipientName.trim()) return setError('Enter the name');
+    // An old Shop order not linked to the customer list keeps a typed name
+    const unlinkedShop = isEdit && type === SHOP && !customer;
+    if (type === SHOP && !customer && !unlinkedShop) return setError('Choose the shop from the customer list');
+    if ((type !== SHOP || unlinkedShop) && !form.recipientName.trim()) return setError('Enter the name');
     if (!form.town.trim()) return setError('Enter the town / locality');
     if (!form.mobile.trim()) return setError('Enter the mobile number');
     if (!form.address.trim()) return setError('Enter the full address for dispatch');
+    if (form.pincode.trim() && !/^\d{6}$/.test(form.pincode.trim())) return setError('Enter a 6-digit PIN code');
+
+    if (isEdit) {
+      setSaving(true);
+      try {
+        const res = await api.put(`/shade-cards/orders/${order._id}`, {
+          recipientType,
+          ...(type === SHOP && customer ? { customer: customer._id } : { recipientName: form.recipientName.trim() }),
+          town: form.town.trim(),
+          mobile: form.mobile.trim(),
+          address: form.address.trim(),
+          pincode: form.pincode.trim(),
+          productNumber: form.productNumber.trim(),
+          cargo: form.cargo,
+          notes: form.notes.trim(),
+          boxes: form.boxes === '' ? null : Number(form.boxes)
+        });
+        onPlaced?.(res.data.data);
+      } catch (err) {
+        setError(err.response?.data?.message || 'Could not save');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (total === 0) return setError('Add at least one shade card');
 
     setSaving(true);
@@ -146,6 +195,7 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
         town: form.town.trim(),
         mobile: form.mobile.trim(),
         address: form.address.trim(),
+        pincode: form.pincode.trim(),
         productNumber: form.productNumber.trim(),
         items: Object.entries(qty).filter(([, n]) => n > 0).map(([shadeCard, quantity]) => ({ shadeCard, quantity })),
         cargo: form.cargo || undefined,
@@ -165,7 +215,7 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
     <div className="srf-modal-backdrop" onClick={onClose}>
       <div className="srf-modal-panel max-w-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="srf-modal-header">
-          <h3 className="srf-modal-title">New shade card order</h3>
+          <h3 className="srf-modal-title">{isEdit ? `Edit ${order.orderNumber}` : 'New shade card order'}</h3>
           <button onClick={onClose} className="srf-icon-btn"><X className="h-5 w-5" /></button>
         </div>
 
@@ -175,15 +225,22 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
           </div>
         ) : (
           <form id="shade-card-order-form" onSubmit={submit} className="srf-modal-body max-h-[70vh] space-y-4 overflow-y-auto">
-            <div>
-              <label className="mb-1.5 block">Salesman</label>
-              <select value={salesman} onChange={(e) => setSalesman(e.target.value)} className="w-full">
-                <option value={OFFICE}>Office — uses no salesman's allocation</option>
-                {salesmen.map((s) => (
-                  <option key={s._id} value={s._id}>{s.name} — {s.remaining} of {s.quota} left</option>
-                ))}
-              </select>
-            </div>
+            {isEdit ? (
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                Salesman: <span className="font-semibold text-slate-700">{order.salesmanName}</span> · The shade cards on this order
+                can't be changed here — cancel it and place a new one for that.
+              </p>
+            ) : (
+              <div>
+                <label className="mb-1.5 block">Salesman</label>
+                <select value={salesman} onChange={(e) => setSalesman(e.target.value)} className="w-full">
+                  <option value={OFFICE}>Office — uses no salesman's allocation</option>
+                  {salesmen.map((s) => (
+                    <option key={s._id} value={s._id}>{s.name} — {s.remaining} of {s.quota} left</option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="mb-1.5 block">Customer type</label>
@@ -206,7 +263,13 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
             {type === SHOP ? (
               <div>
                 <label className="mb-1.5 block">Shop</label>
-                <CustomerPicker customers={customers} value={customer} onChange={pickCustomer} invalid={tried && !customer} />
+                <CustomerPicker customers={customers} value={customer} onChange={pickCustomer} invalid={tried && !customer && !isEdit} />
+                {isEdit && !customer && (
+                  <>
+                    <p className="mt-2 text-xs text-slate-500">Not linked to the customer list — pick the shop above, or keep the name as typed:</p>
+                    <input type="text" value={form.recipientName} onChange={set('recipientName')} className={`mt-1 w-full ${miss(!form.recipientName.trim())}`} />
+                  </>
+                )}
               </div>
             ) : type ? (
               <div>
@@ -227,11 +290,33 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
               </div>
             </div>
 
-            <div>
-              <label className="mb-1.5 block">Full address for dispatching</label>
-              <textarea rows={2} value={form.address} onChange={set('address')} className={`w-full ${miss(!form.address.trim())}`} placeholder="Building, street, landmark, PIN" />
+            <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
+              <div>
+                <label className="mb-1.5 block">Full address for dispatching</label>
+                <textarea rows={2} value={form.address} onChange={set('address')} className={`w-full ${miss(!form.address.trim())}`} placeholder="Building, street, landmark" />
+              </div>
+              <div>
+                <label className="mb-1.5 block">PIN code</label>
+                <input type="text" inputMode="numeric" maxLength={6} value={form.pincode} onChange={set('pincode')} className="w-full" placeholder="673027" />
+              </div>
             </div>
 
+            {isEdit ? (
+              <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
+                <div>
+                  <label className="mb-1.5 block">Shade cards</label>
+                  <div className="flex flex-wrap gap-1">
+                    {order.items.map((i) => (
+                      <span key={i.name} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{i.name} × {i.quantity}</span>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1.5 block">Boxes</label>
+                  <input type="number" min="1" step="1" value={form.boxes} onChange={set('boxes')} className="w-full" placeholder="—" />
+                </div>
+              </div>
+            ) : (
             <div>
               <label className="mb-1.5 block">
                 Shade cards required <span className="font-normal text-slate-400">· {total} selected{chosen ? ` · up to what ${chosen.name} has left of each` : ''}</span>
@@ -264,6 +349,7 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
                 </ul>
               )}
             </div>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
@@ -290,7 +376,9 @@ const ShadeCardOrderForm = ({ onClose, onPlaced }) => {
           {error && <p className="mr-auto rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</p>}
           <button type="button" onClick={onClose} className="srf-btn srf-btn-secondary">Cancel</button>
           <button type="submit" form="shade-card-order-form" disabled={saving || loading} className="srf-btn srf-btn-primary">
-            {saving ? 'Placing…' : total ? `Place order · ${total} card${total === 1 ? '' : 's'}` : 'Place order'}
+            {isEdit
+              ? (saving ? 'Saving…' : 'Save changes')
+              : saving ? 'Placing…' : total ? `Place order · ${total} card${total === 1 ? '' : 's'}` : 'Place order'}
           </button>
         </div>
       </div>

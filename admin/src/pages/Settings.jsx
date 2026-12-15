@@ -3,7 +3,7 @@ import api from '../utils/api';
 import PageHeader from '../components/PageHeader';
 import AlertModal from '../components/AlertModal';
 import ConfirmModal from '../components/ConfirmModal';
-import { Clock, MoonStar, Save, Ban, Info } from 'lucide-react';
+import { Clock, Layers, MoonStar, Save, Ban, Info } from 'lucide-react';
 
 // <input type="datetime-local"> works in the browser's own time — these move
 // between that and real instants
@@ -49,11 +49,14 @@ const stateOf = (enabled, from, to, now = new Date()) => {
 const STATE_BADGES = {
   off: { label: 'Off', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
   scheduled: { label: 'Scheduled', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
-  active: { label: 'Ordering closed now', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
+  active: { label: 'Closed now', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
   expired: { label: 'Ended', cls: 'bg-slate-100 text-slate-500 ring-slate-200' }
 };
 
-const Settings = () => {
+// One closing window — for orders, or separately for shade card orders. Each
+// is its own setting on the server (`endpoint`) with its own wording: `noun`
+// is what gets closed ("Orders"), `after` the line that follows the times.
+const RestrictionCard = ({ endpoint, title, description, noun, after, icon: Icon }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // What is stored on the server
@@ -67,7 +70,7 @@ const Settings = () => {
   // Re-render each minute so the status badge follows the clock
   const [, setTick] = useState(0);
 
-  const showAlert = (title, message, type = 'error') => setAlert({ open: true, title, message, type });
+  const showAlert = (t, message, type = 'error') => setAlert({ open: true, title: t, message, type });
 
   const applyServer = (data) => {
     setSaved(data);
@@ -77,14 +80,14 @@ const Settings = () => {
   };
 
   useEffect(() => {
-    api.get('/settings/order-restriction')
+    api.get(endpoint)
       .then((res) => applyServer(res.data.data))
       .catch((err) => showAlert('Could not load settings', err.response?.data?.message || err.message))
       .finally(() => setLoading(false));
 
     const id = setInterval(() => setTick((t) => t + 1), 60 * 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [endpoint]);
 
   const fromDate = fromInput(from);
   const toDate = fromInput(to);
@@ -101,13 +104,13 @@ const Settings = () => {
   const badge = STATE_BADGES[savedState];
 
   const preview = !formError
-    ? `Orders cannot be placed from ${formatWhen(fromDate)} to ${formatWhen(toDate)}. Please place your order after this time.${note.trim() ? `\n\n${note.trim()}` : ''}`
+    ? `${noun} cannot be placed from ${formatWhen(fromDate)} to ${formatWhen(toDate)}. ${after}${note.trim() ? `\n\n${note.trim()}` : ''}`
     : '';
 
   const save = async (enabled) => {
     setSaving(true);
     try {
-      const res = await api.put('/settings/order-restriction', {
+      const res = await api.put(endpoint, {
         enabled,
         from: fromDate ? fromDate.toISOString() : null,
         to: toDate ? toDate.toISOString() : null,
@@ -116,10 +119,10 @@ const Settings = () => {
       });
       applyServer(res.data.data);
       showAlert(
-        enabled ? 'Order restriction saved' : 'Order restriction turned off',
+        enabled ? `${title} saved` : `${title} turned off`,
         enabled
-          ? 'Salesmen and customers will not be able to place orders during this time.'
-          : 'Salesmen and customers can place orders again.',
+          ? `Salesmen and customers will not be able to place ${noun.toLowerCase()} during this time.`
+          : `Salesmen and customers can place ${noun.toLowerCase()} again.`,
         'success'
       );
     } catch (err) {
@@ -130,29 +133,27 @@ const Settings = () => {
     }
   };
 
+  const ids = { from: `${endpoint}-from`, to: `${endpoint}-to`, note: `${endpoint}-note` };
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center p-12">
+      <div className="srf-card flex max-w-2xl items-center justify-center p-12">
         <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-slate-600" />
       </div>
     );
   }
 
   return (
-    <div className="srf-page">
-      <PageHeader title="Settings" subtitle="App-wide rules for salesmen and customers" />
-
+    <>
       <section className="srf-card max-w-2xl">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5">
           <div className="flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100">
-              <Clock className="h-4 w-4" />
+              <Icon className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="font-display text-[15px] font-bold text-slate-900">Order restriction</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Stop salesmen and customers from placing orders for a period of time. Admins can still place orders.
-              </p>
+              <h2 className="font-display text-[15px] font-bold text-slate-900">{title}</h2>
+              <p className="mt-0.5 text-xs text-slate-500">{description}</p>
             </div>
           </div>
           <span className={`srf-badge ring-1 ring-inset ${badge.cls}`}>{badge.label}</span>
@@ -163,7 +164,7 @@ const Settings = () => {
             <div className={`rounded-lg px-3 py-2.5 text-[13px] ring-1 ring-inset ${
               savedState === 'active' ? 'bg-rose-50 text-rose-800 ring-rose-200' : 'bg-amber-50 text-amber-800 ring-amber-200'
             }`}>
-              {savedState === 'active' ? 'Ordering is closed until ' : 'Ordering will close from '}
+              {savedState === 'active' ? `${noun} are closed until ` : `${noun} will close from `}
               {savedState === 'active'
                 ? <strong>{formatWhen(saved.to)}</strong>
                 : <><strong>{formatWhen(saved.from)}</strong> to <strong>{formatWhen(saved.to)}</strong></>}
@@ -188,11 +189,11 @@ const Settings = () => {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-[13px] font-medium text-slate-700" htmlFor="restrict-from">
+              <label className="mb-1.5 block text-[13px] font-medium text-slate-700" htmlFor={ids.from}>
                 Closed from
               </label>
               <input
-                id="restrict-from"
+                id={ids.from}
                 type="datetime-local"
                 value={from}
                 onChange={(e) => setFrom(e.target.value)}
@@ -200,11 +201,11 @@ const Settings = () => {
               />
             </div>
             <div>
-              <label className="mb-1.5 block text-[13px] font-medium text-slate-700" htmlFor="restrict-to">
+              <label className="mb-1.5 block text-[13px] font-medium text-slate-700" htmlFor={ids.to}>
                 Open again at
               </label>
               <input
-                id="restrict-to"
+                id={ids.to}
                 type="datetime-local"
                 value={to}
                 min={from || undefined}
@@ -215,11 +216,11 @@ const Settings = () => {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[13px] font-medium text-slate-700" htmlFor="restrict-note">
+            <label className="mb-1.5 block text-[13px] font-medium text-slate-700" htmlFor={ids.note}>
               Extra note <span className="font-normal text-slate-400">(optional)</span>
             </label>
             <textarea
-              id="restrict-note"
+              id={ids.note}
               rows={2}
               maxLength={300}
               value={note}
@@ -280,13 +281,35 @@ const Settings = () => {
         isOpen={confirmOff}
         onClose={() => setConfirmOff(false)}
         onConfirm={() => save(false)}
-        title="Turn off order restriction?"
-        message="Salesmen and customers will be able to place orders straight away."
+        title={`Turn off ${title.toLowerCase()}?`}
+        message={`Salesmen and customers will be able to place ${noun.toLowerCase()} straight away.`}
         type="warning"
         confirmLabel="Turn off"
       />
-    </div>
+    </>
   );
 };
+
+const Settings = () => (
+  <div className="srf-page">
+    <PageHeader title="Settings" subtitle="App-wide rules for salesmen and customers" />
+    <RestrictionCard
+      endpoint="/settings/order-restriction"
+      title="Order restriction"
+      description="Stop salesmen and customers from placing orders for a period of time. Admins can still place orders."
+      noun="Orders"
+      after="Please place your order after this time."
+      icon={Clock}
+    />
+    <RestrictionCard
+      endpoint="/settings/shade-card-restriction"
+      title="Shade card restriction"
+      description="Stop salesmen and shops from placing shade card orders for a period of time — set apart from orders. Admins can still place them."
+      noun="Shade card orders"
+      after="Please request shade cards after this time."
+      icon={Layers}
+    />
+  </div>
+);
 
 export default Settings;

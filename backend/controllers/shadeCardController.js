@@ -20,6 +20,7 @@ const Cargo = require('../models/Cargo');
 const { getIO } = require('../socket');
 const { exact, findDuplicate } = require('../utils/duplicateCheck');
 const { allowedCustomerIds, allowedCargoIds } = require('../utils/permissions');
+const { activeRestrictionFor } = require('../utils/orderRestriction');
 
 const {
   SHADE_CARD_STATUSES,
@@ -336,9 +337,12 @@ const buildOrderQuery = (req) => {
   const { status, salesman, recipientType, paymentStatus, search, from, to } = req.query;
   const query = {};
 
-  // A salesman sees only their own orders
+  // A salesman sees only their own orders; a shop signed into the app only
+  // the shade cards going to it
   if (req.user.role === 'salesman') {
     query.salesman = req.user.id;
+  } else if (req.user.role === 'customer') {
+    query.customer = req.user.id;
   } else if (salesman === 'office') {
     query.salesman = null;
   } else if (salesman && mongoose.isValidObjectId(salesman)) {
@@ -346,13 +350,20 @@ const buildOrderQuery = (req) => {
   }
 
   if (status && SHADE_CARD_STATUSES.includes(status)) query.status = status;
-  else if (status === 'open') query.status = { $in: ['pending', 'to_pack', 'packed', 'dispatched'] };
+  else if (status === 'open') query.status = { $in: ['requested', 'pending', 'to_pack', 'packed', 'dispatched'] };
   else if (status === 'active') query.status = { $ne: 'cancelled' };
 
   // Rollers only ever see what is sent to them to pack, and what they packed
   if (req.user.role === 'roller') {
     const theirs = ['to_pack', 'packed'];
     query.status = typeof query.status === 'string' && theirs.includes(query.status) ? query.status : { $in: theirs };
+  }
+  // A shop's request waits on the admin; accounts see it once approved
+  if (req.user.role === 'accounts') {
+    if (query.status === 'requested') query.status = '__none__';
+    else if (!query.status) query.status = { $ne: 'requested' };
+    else if (query.status.$in) query.status = { $in: query.status.$in.filter((s) => s !== 'requested') };
+    else if (query.status.$ne) query.status = { $nin: ['cancelled', 'requested'] };
   }
 
   if (paymentStatus && PAYMENT_STATUSES.includes(paymentStatus)) query.paymentStatus = paymentStatus;
@@ -400,6 +411,7 @@ exports.listOrders = async (req, res) => {
     const countQuery = { ...query };
     delete countQuery.status;
     if (req.user.role === 'roller') countQuery.status = { $in: ['to_pack', 'packed'] };
+    if (req.user.role === 'accounts') countQuery.status = { $ne: 'requested' };
 
     const [orders, total, counts] = await Promise.all([
       ShadeCardOrder.find(query)
@@ -417,6 +429,16 @@ exports.listOrders = async (req, res) => {
     const statusCounts = Object.fromEntries(SHADE_CARD_STATUSES.map((s) => [s, 0]));
     for (const c of counts) statusCounts[c._id] = c.count;
 
+    // The salesman's phone, for the dispatch declaration — read now, so a
+    // changed number shows on orders placed before the change too
+    const ids = [...new Set(orders.map((o) => o.salesman && String(o.salesman)).filter(Boolean))];
+    if (ids.length && ['admin', 'accounts'].includes(req.user.role)) {
+      const phones = new Map(
+        (await Salesman.find({ _id: { $in: ids } }).select('phone').lean()).map((s) => [String(s._id), s.phone])
+      );
+      for (const o of orders) o.salesmanPhone = o.salesman ? phones.get(String(o.salesman)) || '' : '';
+    }
+
     res.status(200).json({
       success: true,
       data: orders,
@@ -432,11 +454,15 @@ exports.listOrders = async (req, res) => {
 const castForAggregate = (query) => {
   const out = { ...query };
   if (typeof out.salesman === 'string') out.salesman = new mongoose.Types.ObjectId(out.salesman);
+  if (typeof out.customer === 'string') out.customer = new mongoose.Types.ObjectId(out.customer);
   return out;
 };
 
-const canSee = (req, order) =>
-  req.user.role !== 'salesman' || String(order.salesman) === String(req.user.id);
+const canSee = (req, order) => {
+  if (req.user.role === 'salesman') return String(order.salesman) === String(req.user.id);
+  if (req.user.role === 'customer') return String(order.customer) === String(req.user.id);
+  return true;
+};
 
 exports.getOrder = async (req, res) => {
   try {
@@ -484,13 +510,29 @@ const resolveLines = async (rawItems) => {
 // A salesman places a shade card order for themselves. The admin places one
 // for a salesman — it uses that salesman's allocation — or, with no salesman,
 // for the office, which uses no allocation at all.
+// A shop signed into the app asks for shade cards for itself: that request
+// takes no cards from anyone until the admin approves it (see approveOrder).
 exports.createOrder = async (req, res) => {
   const isAdmin = req.user.role === 'admin';
-  let salesmanId = isAdmin ? null : req.user.id;
+  const isCustomer = req.user.role === 'customer';
+  let salesmanId = isAdmin || isCustomer ? null : req.user.id;
   let reserved = null;
 
   try {
     const body = req.body || {};
+
+    // Admin → Settings can close shade card orders for a while, apart from
+    // ordinary orders. Salesmen and shops are turned away; the admin is not.
+    const restriction = await activeRestrictionFor(req.user, 'shadeCard');
+    if (restriction) {
+      return res.status(403).json({
+        success: false,
+        code: 'ORDERING_PAUSED',
+        message: restriction.message,
+        from: restriction.from,
+        to: restriction.to
+      });
+    }
 
     if (isAdmin) {
       const chosen = text(body.salesman || body.salesmanId);
@@ -500,7 +542,8 @@ exports.createOrder = async (req, res) => {
       }
     }
 
-    const recipientType = await canonicalType(body.recipientType);
+    // A shop always asks for itself
+    const recipientType = isCustomer ? SHOP : await canonicalType(body.recipientType);
     if (!recipientType) return fail(res, 400, 'Choose the customer type');
     if (recipientType.length > 60) return fail(res, 400, 'Customer type is too long');
 
@@ -508,8 +551,13 @@ exports.createOrder = async (req, res) => {
     let recipientName = text(body.recipientName);
     let mobile = text(body.mobile);
 
-    // A shop is one of our customers, picked from the list
-    if (recipientType === SHOP) {
+    if (isCustomer) {
+      customer = await Customer.findById(req.user.id).select('name phone assignedSalesman').lean();
+      if (!customer) return fail(res, 404, 'Customer not found');
+      recipientName = customer.name;
+      if (!mobile) mobile = customer.phone || '';
+    } else if (recipientType === SHOP) {
+      // A shop is one of our customers, picked from the list
       const customerId = text(body.customer || body.customerId);
       if (!mongoose.isValidObjectId(customerId)) return fail(res, 400, 'Choose the shop from the customer list');
 
@@ -547,6 +595,39 @@ exports.createOrder = async (req, res) => {
       }
       cargo = await Cargo.findById(cargoId).select('name').lean();
       if (!cargo) return fail(res, 400, 'Cargo not found');
+    }
+
+    const pincode = text(body.pincode);
+    if (pincode && !/^\d{6}$/.test(pincode)) return fail(res, 400, 'Enter a 6-digit PIN code');
+
+    // A shop's request: nothing is taken yet. It goes to the admin, naming the
+    // shop's salesman, whose cards it will use once approved.
+    if (isCustomer) {
+      const assigned = customer.assignedSalesman
+        ? await Salesman.findById(customer.assignedSalesman).select('name').lean()
+        : null;
+      const order = await ShadeCardOrder.create({
+        orderNumber: await nextOrderNumber(),
+        salesman: assigned?._id || null,
+        salesmanName: assigned?.name || OFFICE,
+        recipientType,
+        customer: customer._id,
+        recipientName,
+        town,
+        mobile,
+        address,
+        pincode,
+        productNumber: text(body.productNumber),
+        items: lines,
+        totalQuantity: total,
+        cargo: cargo?._id || null,
+        cargoName: cargo?.name || '',
+        notes: text(body.notes),
+        status: 'requested',
+        statusHistory: [{ status: 'requested', byRole: 'customer', byName: req.user.userName || req.user.name || customer.name }]
+      });
+      notify();
+      return res.status(201).json({ success: true, message: 'Shade card request sent', data: order });
     }
 
     // Take the cards out of the allocation in one step, every card checked
@@ -605,6 +686,7 @@ exports.createOrder = async (req, res) => {
       town,
       mobile,
       address,
+      pincode,
       productNumber: text(body.productNumber),
       items: lines,
       totalQuantity: total,
@@ -681,10 +763,173 @@ const releaseCards = async (salesmanId, lines) => {
   await Salesman.updateOne({ _id: salesmanId }, { $inc: inc }, { arrayFilters });
 };
 
-// Office orders took no cards from anyone, so there is nothing to give back
+// Office orders took no cards from anyone, and neither has a shop's request
+// that is still waiting for approval — nothing to give back for either.
+// `order` is the order as it was before it was cancelled or deleted.
 const giveBack = async (order) => {
-  if (!order.salesman) return;
+  if (!order.salesman || order.status === 'requested' || order.status === 'cancelled') return;
   await releaseCards(order.salesman, order.items || []);
+};
+
+// POST /orders/:id/approve — admin: a shop's request goes ahead. Body:
+// { salesman: <id> | 'office' } — whose cards it uses; left out, the
+// salesman the shop is assigned to (named on the request). The cards come out
+// of that salesman's allocation, or for the office out of the free stock,
+// exactly as if the order had been placed then.
+exports.approveOrder = async (req, res) => {
+  let reservedFor = null;
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Order not found');
+    const order = await ShadeCardOrder.findById(req.params.id).lean();
+    if (!order) return fail(res, 404, 'Order not found');
+    if (order.status !== 'requested') return fail(res, 400, 'This request has already been dealt with');
+
+    const choice = text(req.body?.salesman);
+    let salesmanId = null;
+    if (choice && choice !== 'office') {
+      if (!mongoose.isValidObjectId(choice)) return fail(res, 400, 'Salesman not found');
+      salesmanId = choice;
+    } else if (!choice && order.salesman) {
+      salesmanId = String(order.salesman);
+    }
+
+    const lines = order.items.map((i) => ({ shadeCard: i.shadeCard, name: i.name, quantity: i.quantity }));
+    let salesman = null;
+    if (salesmanId) {
+      salesman = await reserveCards(salesmanId, lines);
+      if (!salesman) {
+        const [current, cards] = await Promise.all([
+          Salesman.findById(salesmanId).select('name shadeCardAllocations').lean(),
+          allCards()
+        ]);
+        if (!current) return fail(res, 404, 'Salesman not found');
+        const byId = new Map(allocationOf(current, cards).cards.map((c) => [String(c.shadeCard), c]));
+        const detail = lines
+          .map((l) => ({ name: l.name, need: l.quantity, left: byId.get(String(l.shadeCard))?.remaining || 0 }))
+          .filter((l) => l.need > l.left)
+          .map((l) => (l.left ? `only ${l.left} ${l.name} left (needs ${l.need})` : `no ${l.name} left`))
+          .join(', ');
+        return res.status(400).json({
+          success: false,
+          code: 'SHADE_CARD_LIMIT',
+          message: `${current.name} has ${detail || 'not enough shade cards left'}. Raise the allocation, or approve it as an office order.`
+        });
+      }
+      reservedFor = salesmanId;
+    } else {
+      const stock = await stockByCard();
+      const short = lines.filter((l) => l.quantity > (stock.get(String(l.shadeCard))?.free ?? 0));
+      if (short.length) {
+        const detail = short.map((l) => `${Math.max(stock.get(String(l.shadeCard))?.free ?? 0, 0)} ${l.name}`).join(', ');
+        return fail(res, 400, `Not enough free stock for an office order — only ${detail} free`);
+      }
+    }
+
+    const updated = await ShadeCardOrder.findOneAndUpdate(
+      { _id: order._id, status: 'requested' },
+      {
+        $set: { status: 'pending', salesman: salesman?._id || null, salesmanName: salesman?.name || OFFICE },
+        $push: { statusHistory: { status: 'pending', byRole: req.user.role, byName: actorName(req.user) } }
+      },
+      { new: true }
+    );
+    if (!updated) {
+      if (reservedFor) await releaseCards(reservedFor, lines).catch(() => {});
+      return fail(res, 409, 'This request was changed meanwhile — reload and try again');
+    }
+    reservedFor = null;
+
+    notify();
+    res.status(200).json({ success: true, message: 'Request approved', data: updated });
+  } catch (error) {
+    serverError(res, 'Approve shade card request', error);
+  }
+};
+
+// PUT /orders/:id — admin: put right the details of an order (who it is for,
+// where it goes, cargo, notes, boxes). The cards on it are not changed here:
+// cancel and place it again for that, so allocations and stock stay right.
+exports.updateOrder = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Order not found');
+    const order = await ShadeCardOrder.findById(req.params.id);
+    if (!order) return fail(res, 404, 'Order not found');
+    const body = req.body || {};
+
+    if (body.recipientType !== undefined) {
+      const type = await canonicalType(body.recipientType);
+      if (!type) return fail(res, 400, 'Choose the customer type');
+      if (type.length > 60) return fail(res, 400, 'Customer type is too long');
+      order.recipientType = type;
+    }
+    if (order.recipientType === SHOP && text(body.customer)) {
+      const customerId = text(body.customer);
+      if (!mongoose.isValidObjectId(customerId)) return fail(res, 400, 'Choose the shop from the customer list');
+      const customer = await Customer.findById(customerId).select('name').lean();
+      if (!customer) return fail(res, 400, 'Customer not found');
+      order.customer = customer._id;
+      order.recipientName = customer.name;
+    } else if (order.recipientType === SHOP && !order.customer) {
+      // A shop from before shops were picked from the list (a Dealer order)
+      // keeps a typed-in name until it is linked to one
+      if (body.recipientName !== undefined) {
+        const name = text(body.recipientName);
+        if (!name) return fail(res, 400, 'Enter the name');
+        order.recipientName = name;
+      }
+    } else if (order.recipientType !== SHOP) {
+      if (body.recipientName !== undefined) {
+        const name = text(body.recipientName);
+        if (!name) return fail(res, 400, 'Enter the name');
+        order.recipientName = name;
+      }
+      // A shop's own request keeps its shop; anything else is no longer one
+      if (body.recipientType !== undefined) order.customer = null;
+    }
+
+    for (const [key, label] of [['town', 'town / locality'], ['mobile', 'mobile number'], ['address', 'full address']]) {
+      if (body[key] !== undefined) {
+        const value = text(body[key]);
+        if (!value) return fail(res, 400, `Enter the ${label}`);
+        order[key] = value;
+      }
+    }
+    if (!/^[+\d][\d\s-]{5,19}$/.test(order.mobile)) return fail(res, 400, 'Enter a valid mobile number');
+    if (body.pincode !== undefined) {
+      const pincode = text(body.pincode);
+      if (pincode && !/^\d{6}$/.test(pincode)) return fail(res, 400, 'Enter a 6-digit PIN code');
+      order.pincode = pincode;
+    }
+    if (body.productNumber !== undefined) order.productNumber = text(body.productNumber);
+    if (body.notes !== undefined) order.notes = text(body.notes);
+    if (body.cargo !== undefined) {
+      const cargoId = text(body.cargo);
+      if (!cargoId) {
+        order.cargo = null;
+        order.cargoName = '';
+      } else {
+        if (!mongoose.isValidObjectId(cargoId)) return fail(res, 400, 'Cargo not found');
+        const cargo = await Cargo.findById(cargoId).select('name').lean();
+        if (!cargo) return fail(res, 400, 'Cargo not found');
+        order.cargo = cargo._id;
+        order.cargoName = cargo.name;
+      }
+    }
+    if (body.boxes !== undefined) {
+      if (body.boxes === null || body.boxes === '') order.boxes = null;
+      else {
+        const boxes = Number(body.boxes);
+        if (!Number.isInteger(boxes) || boxes < 1 || boxes > 500) return fail(res, 400, 'Boxes must be a whole number, 1 or more');
+        order.boxes = boxes;
+      }
+    }
+
+    await order.save();
+    notify();
+    res.status(200).json({ success: true, message: 'Order updated', data: order });
+  } catch (error) {
+    serverError(res, 'Update shade card order', error);
+  }
 };
 
 // Move an order along, as a sell order moves:
@@ -718,10 +963,18 @@ exports.updateStatus = async (req, res) => {
       if (!from.length) return fail(res, 403, 'You cannot set this status');
     }
 
+    // Marking it packed may say how many boxes it went into
+    const set = { status };
+    if (status === 'packed' && req.body.boxes !== undefined && req.body.boxes !== null) {
+      const boxes = Number(req.body.boxes);
+      if (!Number.isInteger(boxes) || boxes < 1 || boxes > 500) return fail(res, 400, 'Boxes must be a whole number, 1 or more');
+      set.boxes = boxes;
+    }
+
     const order = await ShadeCardOrder.findOneAndUpdate(
       { _id: req.params.id, status: { $in: from } },
       {
-        $set: { status },
+        $set: set,
         $push: { statusHistory: { status, byRole: req.user.role, byName: actorName(req.user) } }
       },
       { new: true }
@@ -763,47 +1016,53 @@ exports.updatePayment = async (req, res) => {
 };
 
 // Cancel an order and give its cards back to the salesman. A salesman may
-// cancel their own order while it is still pending; the admin may cancel any
-// order that has not been delivered.
+// cancel their own order while it is still pending, and a shop its own
+// request while it waits for approval; the admin may cancel (or turn down)
+// any order that has not been delivered.
 exports.cancelOrder = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 404, 'Order not found');
-    const isSalesman = req.user.role === 'salesman';
+    const role = req.user.role;
 
     const filter = { _id: req.params.id };
-    if (isSalesman) {
+    if (role === 'salesman') {
       filter.salesman = req.user.id;
       filter.status = 'pending';
+    } else if (role === 'customer') {
+      filter.customer = req.user.id;
+      filter.status = 'requested';
     } else {
-      filter.status = { $in: ['pending', 'to_pack', 'packed', 'dispatched'] };
+      filter.status = { $in: ['requested', 'pending', 'to_pack', 'packed', 'dispatched'] };
     }
 
-    const order = await ShadeCardOrder.findOneAndUpdate(
+    // The order as it was, so we know whether it had taken any cards
+    const before = await ShadeCardOrder.findOneAndUpdate(
       filter,
       {
         $set: { status: 'cancelled' },
-        $push: { statusHistory: { status: 'cancelled', byRole: req.user.role, byName: actorName(req.user) } }
+        $push: { statusHistory: { status: 'cancelled', byRole: role, byName: actorName(req.user) } }
       },
-      { new: true }
+      { new: false }
     );
 
-    if (!order) {
-      const existing = await ShadeCardOrder.findById(req.params.id).select('status salesman').lean();
+    if (!before) {
+      const existing = await ShadeCardOrder.findById(req.params.id).select('status salesman customer').lean();
       if (!existing || !canSee(req, existing)) return fail(res, 404, 'Order not found');
       if (existing.status === 'cancelled') return fail(res, 400, 'This order is already cancelled');
       return fail(
         res,
         400,
-        isSalesman
-          ? 'This order is already being packed — ask the admin to cancel it'
+        role === 'salesman' || role === 'customer'
+          ? 'This order is already being handled — ask the office to cancel it'
           : 'A delivered order cannot be cancelled'
       );
     }
 
-    await giveBack(order);
+    await giveBack(before);
+    const order = await ShadeCardOrder.findById(before._id).lean();
 
     notify();
-    res.status(200).json({ success: true, message: 'Order cancelled', data: order });
+    res.status(200).json({ success: true, message: before.status !== 'requested' ? 'Order cancelled' : role === 'customer' ? 'Request cancelled' : 'Request turned down', data: order });
   } catch (error) {
     serverError(res, 'Cancel shade card order', error);
   }
@@ -817,7 +1076,7 @@ exports.deleteOrder = async (req, res) => {
     const order = await ShadeCardOrder.findByIdAndDelete(req.params.id);
     if (!order) return fail(res, 404, 'Order not found');
 
-    if (order.status !== 'cancelled') await giveBack(order);
+    await giveBack(order);
 
     notify();
     res.status(200).json({ success: true, message: 'Order deleted' });
@@ -832,7 +1091,7 @@ exports.getSummary = async (req, res) => {
   try {
     const query = castForAggregate(buildOrderQuery(req));
     const live = { ...query };
-    if (!live.status) live.status = { $ne: 'cancelled' };
+    if (!live.status) live.status = { $nin: ['cancelled', 'requested'] };
 
     const [byCard, bySalesman, byType, byStatus, totals] = await Promise.all([
       ShadeCardOrder.aggregate([
@@ -906,7 +1165,7 @@ const stockByCard = async () => {
       { $group: { _id: '$items.shadeCard', quantity: { $sum: '$items.quantity' } } }
     ]),
     ShadeCardOrder.aggregate([
-      { $match: { status: { $ne: 'cancelled' } } },
+      { $match: { status: { $nin: ['cancelled', 'requested'] } } },
       { $unwind: '$items' },
       { $group: { _id: '$items.shadeCard', quantity: { $sum: '$items.quantity' } } }
     ]),

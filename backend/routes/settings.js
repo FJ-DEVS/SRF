@@ -11,8 +11,16 @@ router.get(
   settingsController.getOrderRestrictionStatus
 );
 
+router.get(
+  '/shade-card-restriction/status',
+  roleAuth('admin', 'salesman', 'customer'),
+  settingsController.getShadeCardRestrictionStatus
+);
+
 // Admin only
 router.get('/order-restriction', authMiddleware, settingsController.getOrderRestriction);
 router.put('/order-restriction', authMiddleware, settingsController.updateOrderRestriction);
+router.get('/shade-card-restriction', authMiddleware, settingsController.getShadeCardRestriction);
+router.put('/shade-card-restriction', authMiddleware, settingsController.updateShadeCardRestriction);
 
 module.exports = router;

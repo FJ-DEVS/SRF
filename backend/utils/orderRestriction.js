@@ -31,15 +31,28 @@ const restrictionState = (r, now = new Date()) => {
   return 'active';
 };
 
-const restrictionMessage = (r) => {
+// Two separate windows: one for orders, one for shade card orders. Each
+// lives on the Settings document under its own field, and words its message
+// for what it closes.
+const KINDS = {
+  order: { field: 'orderRestriction', noun: 'Orders', after: 'Please place your order after this time.' },
+  shadeCard: {
+    field: 'shadeCardRestriction',
+    noun: 'Shade card orders',
+    after: 'Please request shade cards after this time.'
+  }
+};
+
+const restrictionMessage = (r, kind = 'order') => {
+  const { noun, after } = KINDS[kind] || KINDS.order;
   const from = formatInstant(r.from, r.timeZone);
   const to = formatInstant(r.to, r.timeZone);
-  const base = `Orders cannot be placed from ${from} to ${to}. Please place your order after this time.`;
+  const base = `${noun} cannot be placed from ${from} to ${to}. ${after}`;
   return r.note ? `${base}\n\n${r.note}` : base;
 };
 
 // What the apps need to know about the window, shaped for JSON
-const describeRestriction = (r, now = new Date()) => {
+const describeRestriction = (r, now = new Date(), kind = 'order') => {
   const state = restrictionState(r, now);
   return {
     enabled: Boolean(r?.enabled),
@@ -49,20 +62,21 @@ const describeRestriction = (r, now = new Date()) => {
     timeZone: r?.timeZone || 'Asia/Kolkata',
     state,
     active: state === 'active',
-    message: state === 'off' ? '' : restrictionMessage(r)
+    message: state === 'off' ? '' : restrictionMessage(r, kind)
   };
 };
 
 // The live window for this user, or null when they may order. Only salesmen
 // and customers are ever held back.
-const activeRestrictionFor = async (user) => {
+const activeRestrictionFor = async (user, kind = 'order') => {
   if (!RESTRICTED_ROLES.includes(user?.role)) return null;
   const settings = await Settings.getSingleton();
-  const r = settings.orderRestriction;
-  return restrictionState(r) === 'active' ? describeRestriction(r) : null;
+  const r = settings[(KINDS[kind] || KINDS.order).field];
+  return restrictionState(r) === 'active' ? describeRestriction(r, new Date(), kind) : null;
 };
 
 module.exports = {
+  KINDS,
   RESTRICTED_ROLES,
   isValidTimeZone,
   restrictionState,

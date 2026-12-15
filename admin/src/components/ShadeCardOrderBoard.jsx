@@ -26,13 +26,21 @@ import {
   Trash2,
   IndianRupee,
   Plus,
-  Share2
+  Share2,
+  Check,
+  FileText,
+  Pencil,
+  Package
 } from 'lucide-react';
 import ShadeCardOrderForm from './ShadeCardOrderForm';
 import ShadeCardShareModal from './ShadeCardShareModal';
+import ShadeCardApproveModal from './ShadeCardApproveModal';
+import { downloadDeclaration } from '../utils/shadeCardDeclaration';
 
 const TABS = [
   { key: 'open', label: 'Open' },
+  // Shops' own requests from the app — only the admin deals with these
+  { key: 'requested', label: 'Requests', adminOnly: true },
   { key: 'pending', label: 'Pending' },
   { key: 'to_pack', label: 'To pack' },
   { key: 'packed', label: 'Packed' },
@@ -44,7 +52,7 @@ const TABS = [
 
 const tabCount = (key, counts) => {
   if (!counts) return null;
-  const open = counts.pending + counts.to_pack + counts.packed + counts.dispatched;
+  const open = (counts.requested || 0) + counts.pending + counts.to_pack + counts.packed + counts.dispatched;
   if (key === 'open') return open;
   if (key === 'active') return open + counts.delivered;
   return counts[key];
@@ -112,7 +120,13 @@ const ShadeCardOrderBoard = ({ role }) => {
   const [confirm, setConfirm] = useState(null);
   const [alert, setAlert] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [sharing, setSharing] = useState(null);
+  // Asking how many boxes an order went into, on the way to "packed"
+  const [packing, setPacking] = useState(null);
+  const [boxes, setBoxes] = useState('1');
+  // Approving a shop's request: whose cards it uses
+  const [approving, setApproving] = useState(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 300);
@@ -169,10 +183,25 @@ const ShadeCardOrderBoard = ({ role }) => {
   const fail = (error, title = 'Could not update') =>
     setAlert({ title, message: error.response?.data?.message || 'Something went wrong', type: 'error' });
 
-  const setStatus = async (order, status) => {
+  // An open detail window follows the order it shows, even when the change
+  // just made moves it off the current tab (and out of the reloaded list).
+  // The salesman's phone is only on list rows, so it is kept.
+  const keepDetail = (updated) => {
+    if (!updated?._id) return;
+    setDetail((d) => (d && d._id === updated._id ? { ...d, ...updated } : d));
+  };
+
+  const setStatus = async (order, status, extra = {}) => {
+    // Packing asks how many boxes first
+    if (status === 'packed' && extra.boxes === undefined) {
+      setBoxes(String(order.boxes || 1));
+      setPacking(order);
+      return;
+    }
     setBusyId(order._id);
     try {
-      await api.put(`/shade-cards/orders/${order._id}/status`, { status });
+      const res = await api.put(`/shade-cards/orders/${order._id}/status`, { status, ...extra });
+      keepDetail(res.data?.data);
       await load({ silent: true });
     } catch (error) {
       fail(error);
@@ -181,12 +210,21 @@ const ShadeCardOrderBoard = ({ role }) => {
     }
   };
 
+  const confirmPacked = () => {
+    const n = parseInt(boxes, 10);
+    if (!Number.isInteger(n) || n < 1) return;
+    const order = packing;
+    setPacking(null);
+    setStatus(order, 'packed', { boxes: n });
+  };
+
   const togglePayment = async (order) => {
     setBusyId(order._id);
     try {
-      await api.put(`/shade-cards/orders/${order._id}/payment`, {
+      const res = await api.put(`/shade-cards/orders/${order._id}/payment`, {
         paymentStatus: order.paymentStatus === 'paid' ? 'not_paid' : 'paid'
       });
+      keepDetail(res.data?.data);
       await load({ silent: true });
     } catch (error) {
       fail(error);
@@ -200,12 +238,12 @@ const ShadeCardOrderBoard = ({ role }) => {
     setConfirm(null);
     setBusyId(order._id);
     try {
-      if (kind === 'cancel') await api.put(`/shade-cards/orders/${order._id}/cancel`);
+      if (kind === 'cancel' || kind === 'reject') await api.put(`/shade-cards/orders/${order._id}/cancel`);
       else await api.delete(`/shade-cards/orders/${order._id}`);
-      if (kind === 'delete') setDetail(null);
+      if (kind !== 'cancel') setDetail(null);
       await load({ silent: true });
     } catch (error) {
-      fail(error, kind === 'cancel' ? 'Could not cancel' : 'Could not delete');
+      fail(error, kind === 'delete' ? 'Could not delete' : kind === 'reject' ? 'Could not turn down' : 'Could not cancel');
     } finally {
       setBusyId(null);
     }
@@ -237,8 +275,29 @@ const ShadeCardOrderBoard = ({ role }) => {
     const { next, back } = movesFor(role, order.status);
     const busy = busyId === order._id;
     const size = large ? 'px-3.5 py-2 text-sm' : 'px-3 py-1.5 text-xs';
+    const isRequest = order.status === 'requested';
     return (
       <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+        {isAdmin && isRequest && (
+          <>
+            <button
+              disabled={busy}
+              onClick={() => setApproving(order)}
+              className={`inline-flex items-center gap-1 rounded-lg bg-emerald-600 font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 ${size}`}
+            >
+              <Check className="h-3.5 w-3.5" />
+              Approve
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => setConfirm({ kind: 'reject', order })}
+              className={`inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 ${size}`}
+            >
+              <Ban className="h-3.5 w-3.5" />
+              Turn down
+            </button>
+          </>
+        )}
         {next && (
           <button
             disabled={busy}
@@ -268,7 +327,28 @@ const ShadeCardOrderBoard = ({ role }) => {
           <Share2 className="h-3.5 w-3.5" />
           Share
         </button>
-        {canPay && order.status !== 'cancelled' && (
+        {/* The dispatch declaration — once it is packed and the boxes are known */}
+        {canPay && ['packed', 'dispatched', 'delivered'].includes(order.status) && (
+          <button
+            onClick={() => downloadDeclaration(order)}
+            className={`inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white font-medium text-slate-700 hover:bg-slate-50 ${size}`}
+            title="To Whomsoever It May Concern — for the parcel"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Declaration PDF
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            onClick={() => setEditing(order)}
+            className={`inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white font-medium text-slate-600 hover:bg-slate-50 ${size}`}
+            title="Correct the details"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            Edit
+          </button>
+        )}
+        {canPay && !['cancelled', 'requested'].includes(order.status) && (
           <button
             disabled={busy}
             onClick={() => togglePayment(order)}
@@ -310,7 +390,7 @@ const ShadeCardOrderBoard = ({ role }) => {
     <div className="space-y-3">
       {/* Status tabs */}
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 scrollbar-none">
-        {TABS.map((t) => {
+        {TABS.filter((t) => isAdmin || !t.adminOnly).map((t) => {
           const n = tabCount(t.key, counts);
           return (
             <button
@@ -415,7 +495,7 @@ const ShadeCardOrderBoard = ({ role }) => {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[11px] font-semibold text-slate-400">{o.orderNumber}</span>
+                        <span className="rounded-md bg-slate-900 px-1.5 py-0.5 font-mono text-xs font-bold text-white">{o.orderNumber}</span>
                         <Badge map={SHADE_CARD_STATUS} value={o.status} />
                         {canPay && o.status !== 'cancelled' && <Badge map={PAYMENT_STATUS} value={o.paymentStatus} />}
                         <span className="srf-badge bg-violet-50 text-violet-700 ring-1 ring-violet-200 !normal-case">{o.recipientType}</span>
@@ -479,6 +559,8 @@ const ShadeCardOrderBoard = ({ role }) => {
                   ['Town / locality', detail.town],
                   ['Salesman', detail.salesmanName],
                   ['Cargo', detail.cargoName || 'No cargo assigned'],
+                  ['PIN code', detail.pincode || '—'],
+                  ['Boxes', detail.boxes || '—'],
                   ['Product number', detail.productNumber || '—']
                 ].map(([label, value]) => (
                   <div key={label}>
@@ -560,18 +642,85 @@ const ShadeCardOrderBoard = ({ role }) => {
         />
       )}
 
+      {editing && (
+        <ShadeCardOrderForm
+          order={editing}
+          onClose={() => setEditing(null)}
+          onPlaced={(order) => {
+            setEditing(null);
+            setDetail((d) => (d && d._id === order._id ? { ...d, ...order } : d));
+            load({ silent: true });
+            setAlert({ title: 'Saved', message: `${order.orderNumber} has been updated.`, type: 'success' });
+          }}
+        />
+      )}
+
+      {approving && (
+        <ShadeCardApproveModal
+          order={approving}
+          onClose={() => setApproving(null)}
+          onApproved={(order) => {
+            setApproving(null);
+            setDetail(null);
+            load({ silent: true });
+            setAlert({ title: 'Approved', message: `${order.orderNumber} for ${order.recipientName} is now with the accounts manager.`, type: 'success' });
+          }}
+        />
+      )}
+
+      {/* How many boxes, on the way to "packed" */}
+      {packing && (
+        <div className="srf-modal-backdrop" onClick={() => setPacking(null)}>
+          <div className="srf-modal-panel max-w-xs" onClick={(e) => e.stopPropagation()}>
+            <div className="srf-modal-header">
+              <h3 className="srf-modal-title">Packed into how many boxes?</h3>
+              <button onClick={() => setPacking(null)} className="srf-icon-btn"><X className="h-5 w-5" /></button>
+            </div>
+            <form
+              id="boxes-form"
+              className="srf-modal-body"
+              onSubmit={(e) => { e.preventDefault(); confirmPacked(); }}
+            >
+              <p className="mb-2 text-sm text-slate-600">{packing.orderNumber} · {packing.recipientName}</p>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                autoFocus
+                value={boxes}
+                onChange={(e) => setBoxes(e.target.value)}
+                className="w-full text-center text-2xl font-bold"
+                aria-label="Number of boxes"
+              />
+            </form>
+            <div className="srf-modal-footer">
+              <button type="button" onClick={() => setPacking(null)} className="srf-btn srf-btn-secondary">Cancel</button>
+              <button type="submit" form="boxes-form" disabled={!(parseInt(boxes, 10) >= 1)} className="srf-btn srf-btn-primary">
+                <Package className="h-4 w-4" />
+                Mark packed
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmModal
         isOpen={Boolean(confirm)}
         onClose={() => setConfirm(null)}
         onConfirm={runConfirm}
-        title={confirm?.kind === 'cancel' ? 'Cancel this order?' : 'Delete this order?'}
-        message={
-          confirm?.kind === 'cancel'
-            ? `${confirm?.order.orderNumber} will be cancelled.${confirm?.order.salesman ? ` Its ${confirm?.order.totalQuantity} shade card(s) go back to ${confirm?.order.salesmanName}'s allocation.` : ''}`
-            : `${confirm?.order.orderNumber} will be removed for good.${confirm?.order.salesman && confirm?.order.status !== 'cancelled' ? ` Its ${confirm?.order.totalQuantity} shade card(s) go back to ${confirm?.order.salesmanName}'s allocation.` : ''}`
+        title={
+          confirm?.kind === 'reject' ? 'Turn down this request?'
+            : confirm?.kind === 'cancel' ? 'Cancel this order?' : 'Delete this order?'
         }
-        type={confirm?.kind === 'cancel' ? 'warning' : 'danger'}
-        confirmLabel={confirm?.kind === 'cancel' ? 'Cancel order' : 'Delete'}
+        message={
+          confirm?.kind === 'reject'
+            ? `${confirm?.order.orderNumber} from ${confirm?.order.recipientName} will be turned down. No shade cards were taken for it.`
+            : confirm?.kind === 'cancel'
+            ? `${confirm?.order.orderNumber} will be cancelled.${confirm?.order.salesman ? ` Its ${confirm?.order.totalQuantity} shade card(s) go back to ${confirm?.order.salesmanName}'s allocation.` : ''}`
+            : `${confirm?.order.orderNumber} will be removed for good.${confirm?.order.salesman && !['cancelled', 'requested'].includes(confirm?.order.status) ? ` Its ${confirm?.order.totalQuantity} shade card(s) go back to ${confirm?.order.salesmanName}'s allocation.` : ''}`
+        }
+        type={confirm?.kind === 'delete' ? 'danger' : 'warning'}
+        confirmLabel={confirm?.kind === 'reject' ? 'Turn down' : confirm?.kind === 'cancel' ? 'Cancel order' : 'Delete'}
         cancelLabel="Keep"
       />
 

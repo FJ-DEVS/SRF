@@ -15,6 +15,10 @@ export const ShadeCardShareCard = ({ order }) => (
         <h2 className="font-display text-lg font-bold leading-tight text-white">SRF Trades</h2>
         <p className="text-[11px] font-medium tracking-wide text-slate-400">Shade Card</p>
       </div>
+      {/* The SC number — what everyone tracks the parcel by */}
+      <span className="ml-auto rounded-lg bg-white px-2.5 py-1 font-mono text-base font-bold text-slate-900">
+        {order.orderNumber}
+      </span>
     </div>
     <div className="px-6 py-5">
       <p className="font-display text-2xl font-bold leading-tight text-slate-900">{order.recipientName}</p>

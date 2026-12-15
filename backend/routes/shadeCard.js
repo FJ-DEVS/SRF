@@ -6,11 +6,12 @@ const { roleAuth } = require('../middleware/roleAuth');
 
 // Staff who handle shade card orders after they are placed
 const staffAuth = roleAuth('admin', 'roller', 'accounts');
-// Everyone who reads shade card orders — the controller pins salesmen to their own
-const readAuth = roleAuth('admin', 'roller', 'accounts', 'salesman');
+// Everyone who reads shade card orders — the controller pins salesmen to their
+// own orders and shops (customers signed into the app) to their own requests
+const readAuth = roleAuth('admin', 'roller', 'accounts', 'salesman', 'customer');
 const salesmanAuth = roleAuth('salesman');
 
-// The shade card list — salesmen and staff see the active cards, the admin all
+// The shade card list — salesmen, shops and staff see the active cards, the admin all
 router.get('/cards', readAuth, controller.listShadeCards);
 router.post('/cards', authMiddleware, controller.createShadeCard);
 router.put('/cards/:id', authMiddleware, controller.updateShadeCard);
@@ -34,11 +35,15 @@ router.get('/recipient-types', roleAuth('admin', 'roller', 'accounts', 'salesman
 router.get('/orders/summary', roleAuth('admin', 'accounts'), controller.getSummary);
 router.get('/orders', readAuth, controller.listOrders);
 router.get('/orders/:id', readAuth, controller.getOrder);
-// Salesmen order for themselves; the admin for a salesman or the office
-router.post('/orders', roleAuth('admin', 'salesman'), controller.createOrder);
+// Salesmen order for themselves; the admin for a salesman or the office; a
+// shop sends a request that waits for the admin's approval
+router.post('/orders', roleAuth('admin', 'salesman', 'customer'), controller.createOrder);
+router.post('/orders/:id/approve', authMiddleware, controller.approveOrder);
 router.put('/orders/:id/status', staffAuth, controller.updateStatus);
 router.put('/orders/:id/payment', roleAuth('admin', 'accounts'), controller.updatePayment);
-router.put('/orders/:id/cancel', roleAuth('admin', 'salesman'), controller.cancelOrder);
+router.put('/orders/:id/cancel', roleAuth('admin', 'salesman', 'customer'), controller.cancelOrder);
+// Admin: put right an order's details
+router.put('/orders/:id', authMiddleware, controller.updateOrder);
 router.delete('/orders/:id', authMiddleware, controller.deleteOrder);
 
 module.exports = router;

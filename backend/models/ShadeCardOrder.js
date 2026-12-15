@@ -5,7 +5,11 @@ const mongoose = require('mongoose');
 // (to_pack); the rollers pack it (packed); the accounts manager marks it
 // dispatched and delivered. "cancelled" is final and gives the cards back to
 // the salesman's allocation.
-const SHADE_CARD_STATUSES = ['pending', 'to_pack', 'packed', 'dispatched', 'delivered', 'cancelled'];
+// A shop asking from the app starts one step earlier, at "requested": it has
+// taken no cards from anyone yet. When the admin approves it, the cards come
+// out of the shop's salesman's allocation (or the free stock, as an office
+// order) and it moves on to "pending".
+const SHADE_CARD_STATUSES = ['requested', 'pending', 'to_pack', 'packed', 'dispatched', 'delivered', 'cancelled'];
 const PAYMENT_STATUSES = ['not_paid', 'paid'];
 
 // Who the cards are for. A "Shop" is picked from our customer list; every
@@ -99,6 +103,12 @@ const shadeCardOrderSchema = new mongoose.Schema({
     trim: true,
     maxlength: [500, 'Address is too long']
   },
+  pincode: {
+    type: String,
+    trim: true,
+    default: '',
+    maxlength: [12, 'PIN code is too long']
+  },
   productNumber: {
     type: String,
     trim: true,
@@ -132,6 +142,13 @@ const shadeCardOrderSchema = new mongoose.Schema({
     trim: true,
     default: '',
     maxlength: [500, 'Notes are too long']
+  },
+  // How many boxes the rollers packed it into — asked when they mark it
+  // packed, and printed on the dispatch declaration
+  boxes: {
+    type: Number,
+    default: null,
+    min: [1, 'At least one box']
   },
   status: {
     type: String,
