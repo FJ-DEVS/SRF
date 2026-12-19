@@ -53,6 +53,7 @@ const viewerRoutes = require('./routes/viewer');
 const closingStockRoutes = require('./routes/closingStock');
 const stockHealthRoutes = require('./routes/stockHealth');
 const shadeCardRoutes = require('./routes/shadeCard');
+const offerRoutes = require('./routes/offer');
 const { startClosingStockSnapshots } = require('./utils/closingStock');
 const Category = require('./models/Category');
 
@@ -83,6 +84,7 @@ app.use('/api/viewers', viewerRoutes);
 app.use('/api/closing-stock', closingStockRoutes);
 app.use('/api/stock-health', stockHealthRoutes);
 app.use('/api/shade-cards', shadeCardRoutes);
+app.use('/api/offers', offerRoutes);
 
 async function seedCategories() {
   const defaults = ['0.8mm', '1mm', '3mm', '0.72mm'];

@@ -7,7 +7,7 @@ import PageHeader from '../components/PageHeader';
 import PdfButton from '../components/PdfButton';
 import { downloadReportPdf } from '../utils/reportPdf';
 import { categoryLabel } from '../utils/categorySales';
-import { Search, FileSpreadsheet, ArrowUpRight, X } from 'lucide-react';
+import { Search, FileSpreadsheet, ArrowUpRight, X, Tag } from 'lucide-react';
 
 // Items that haven't sold a single piece for 1, 2, 3 … 6+ months, with the
 // stock, value and reorder level each one holds — so slow lines can be
@@ -179,7 +179,13 @@ const NonMovingStock = () => {
       <PageHeader
         title="Non-moving Stock"
         subtitle="Items that haven't sold a single piece for a month or more — the stock, value and reorder level each one holds"
-      />
+      >
+        {isAdmin && (
+          <Link to={`/offers?new=1&months=${months}`} className="srf-btn srf-btn-primary" title="Make a Mega Discount Sale from these items">
+            <Tag className="h-4 w-4" /> Put on offer
+          </Link>
+        )}
+      </PageHeader>
 
       {error && !data && (
         <div className="srf-card flex flex-col items-center gap-2 p-10 text-center text-[13px] text-slate-500">

@@ -10,6 +10,7 @@ const {
   findDuplicate, itemDuplicateQuery, itemDuplicateKey, itemIdentityUnchanged, itemDuplicateMessage
 } = require('../utils/duplicateCheck');
 const { allowedCategoryNames, ownCategoryScope, visibleStockFields } = require('../utils/permissions');
+const { activeOfferDiscounts } = require('../utils/offerSavings');
 
 // Escape user input before using it inside a regex
 const escapeRegex = (str = '') => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -247,6 +248,16 @@ const withStockFields = (item, fields) => {
   return out;
 };
 
+// Items in a Mega Discount Sale running now carry `offer: { offerId, name,
+// discount, toDate }` — rupees off a sheet — for the people who order them:
+// customers and salesmen. Others are not shown the offer.
+const offerTagsFor = (user) =>
+  ['customer', 'salesman'].includes(user?.role) ? activeOfferDiscounts() : Promise.resolve(null);
+const withOffer = (item, offers) => {
+  const offer = offers?.get(String(item._id));
+  return offer ? { ...item, offer } : item;
+};
+
 // Get all items (salesman / customer / viewer / roller access)
 exports.getItemsForSalesman = async (req, res) => {
   try {
@@ -296,10 +307,13 @@ exports.getItemsForSalesman = async (req, res) => {
     );
 
     const total = await Item.countDocuments(query);
+    const offers = await offerTagsFor(req.user);
 
     res.status(200).json({
       success: true,
-      data: items.map((item) => withStockFields(decorateCheckLevel(item, levelsByCategory), fields)),
+      data: items.map((item) =>
+        withOffer(withStockFields(decorateCheckLevel(item, levelsByCategory), fields), offers)
+      ),
       // Which stock fields this user is shown, so the app can leave out what
       // it does not have rather than show it as 0
       fields,
@@ -340,7 +354,7 @@ exports.getItemByIdForSalesman = async (req, res) => {
     const fields = await visibleStockFields(req.user);
     res.status(200).json({
       success: true,
-      data: withStockFields(item, fields),
+      data: withOffer(withStockFields(item, fields), await offerTagsFor(req.user)),
       fields
     });
 

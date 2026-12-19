@@ -34,6 +34,7 @@ import Investors from './pages/Investors';
 import ClosingStock from './pages/ClosingStock';
 import SalesTargets from './pages/SalesTargets';
 import NonMovingStock from './pages/NonMovingStock';
+import Offers from './pages/Offers';
 import ShadeCards from './pages/ShadeCards';
 import InvestorLogin from './pages/investor/InvestorLogin';
 import InvestorOverview from './pages/investor/InvestorOverview';
@@ -142,6 +143,7 @@ const adminPages = [
   { path: '/closing-stock', element: <ClosingStock /> },
   { path: '/sales-targets', element: <SalesTargets /> },
   { path: '/non-moving', element: <NonMovingStock /> },
+  { path: '/offers', element: <Offers /> },
   { path: '/customers', element: <Customers /> },
   { path: '/vendors', element: <Vendors /> },
   { path: '/items', element: <Items /> },
