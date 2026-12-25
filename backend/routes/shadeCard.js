@@ -9,10 +9,12 @@ const staffAuth = roleAuth('admin', 'roller', 'accounts');
 // Everyone who reads shade card orders — the controller pins salesmen to their
 // own orders and shops (customers signed into the app) to their own requests
 const readAuth = roleAuth('admin', 'roller', 'accounts', 'salesman', 'customer');
+// The lists the branch manager's folder report reads as well
+const listAuth = roleAuth('admin', 'roller', 'accounts', 'salesman', 'customer', 'branch_manager');
 const salesmanAuth = roleAuth('salesman');
 
 // The shade card list — salesmen, shops and staff see the active cards, the admin all
-router.get('/cards', readAuth, controller.listShadeCards);
+router.get('/cards', listAuth, controller.listShadeCards);
 router.post('/cards', authMiddleware, controller.createShadeCard);
 router.put('/cards/:id', authMiddleware, controller.updateShadeCard);
 router.delete('/cards/:id', authMiddleware, controller.deleteShadeCard);
@@ -29,11 +31,11 @@ router.post('/receipts', authMiddleware, controller.createReceipt);
 router.delete('/receipts/:id', authMiddleware, controller.deleteReceipt);
 
 // Customer types offered on the order form
-router.get('/recipient-types', roleAuth('admin', 'roller', 'accounts', 'salesman'), controller.listRecipientTypes);
+router.get('/recipient-types', roleAuth('admin', 'roller', 'accounts', 'salesman', 'branch_manager'), controller.listRecipientTypes);
 
 // Orders
 router.get('/orders/summary', roleAuth('admin', 'accounts'), controller.getSummary);
-router.get('/orders', readAuth, controller.listOrders);
+router.get('/orders', listAuth, controller.listOrders);
 router.get('/orders/:id', readAuth, controller.getOrder);
 // Salesmen order for themselves; the admin for a salesman or the office; a
 // shop sends a request that waits for the admin's approval

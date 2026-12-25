@@ -369,6 +369,13 @@ const buildOrderQuery = (req) => {
   if (paymentStatus && PAYMENT_STATUSES.includes(paymentStatus)) query.paymentStatus = paymentStatus;
   if (recipientType) query.recipientType = exact(recipientType);
 
+  // One cargo, or 'none' for orders with no cargo
+  const { cargo, shadeCard } = req.query;
+  if (cargo === 'none') query.cargo = null;
+  else if (cargo && mongoose.isValidObjectId(cargo)) query.cargo = new mongoose.Types.ObjectId(cargo);
+  // Orders that include one shade card
+  if (shadeCard && mongoose.isValidObjectId(shadeCard)) query['items.shadeCard'] = new mongoose.Types.ObjectId(shadeCard);
+
   if (search) {
     const pattern = { $regex: escapeRegex(search), $options: 'i' };
     query.$or = [

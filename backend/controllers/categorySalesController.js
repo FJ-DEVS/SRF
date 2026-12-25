@@ -205,9 +205,13 @@ const ymd = ({ y, m, d }) => {
 // returns, on the day they were billed / came back.
 // Rows: { name, today, week, month } — every category, then any category no
 // longer on the list that still sold something; totals: the same three sums.
+// GET /orders/salesman/sales-snapshot — a salesman, in the mobile app: always
+// their own sales, whatever `salesman` says
 exports.getSalesSnapshot = async (req, res) => {
   try {
-    const salesmanParam = typeof req.query.salesman === 'string' ? req.query.salesman : '';
+    const salesmanParam = req.user?.role === 'salesman'
+      ? String(req.user.id)
+      : typeof req.query.salesman === 'string' ? req.query.salesman : '';
     if (salesmanParam && salesmanParam !== UNASSIGNED && !isId(salesmanParam)) {
       return res.status(400).json({ success: false, message: 'Invalid salesman' });
     }
@@ -512,13 +516,15 @@ const customerTargets = async (customerIds) => {
 //                             come back even with nothing bought, so a search
 //                             always finds the customer
 //   salesman=<id>|unassigned  only that salesman's assigned customers
-//   all=1                     every matching customer (no monthly figures)
+//   all=1                     every matching customer (no monthly figures,
+//                             unless monthly=1 asks for them)
 // customers: [{ id, name, salesman, total, returned,
 //               categories: [{ name, total, returned, monthly }] }]
 exports.getCustomerCategories = async (req, res) => {
   try {
     const { months, start, end, unit, period } = periodWindow(req.query);
     const all =req.query.all === '1' || req.query.all === 'true';
+    const withMonthly = !all || req.query.monthly === '1';
     const limit = all ? MAX_EXPORT : Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.limit, 10) || PAGE_SIZE));
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 80) : '';
     const ownCustomers = req.user?.role === 'salesman';
@@ -603,11 +609,12 @@ exports.getCustomerCategories = async (req, res) => {
     const targets = all ? null : await customerTargets(pageRows.map((r) => r.id));
     const customers = pageRows.map(({ cats, monthly, ...row }) => ({
       ...row,
-      ...(all ? {} : { monthly, target: targets.get(row.id) || null }),
+      ...(withMonthly ? { monthly } : {}),
+      ...(all ? {} : { target: targets.get(row.id) || null }),
       categories: [...cats.values()]
         .filter(active)
         .sort(byTotal)
-        .map((c) => (all ? { name: c.name, total: c.total, returned: c.returned } : c))
+        .map((c) => (withMonthly ? c : { name: c.name, total: c.total, returned: c.returned }))
     }));
 
     res.status(200).json({

@@ -15,9 +15,9 @@ router.get('/salesman/:id/leaderboard', salesmanAuthMiddleware, schemaController
 
 // Admin only
 router.post('/', authMiddleware, schemaController.createSchema);
-router.get('/', roleAuth('admin', 'investor'), schemaController.getAllSchemas);
+router.get('/', roleAuth('admin', 'investor', 'branch_manager'), schemaController.getAllSchemas);
 router.get('/:id', authMiddleware, schemaController.getSchema);
-router.get('/:id/leaderboard', roleAuth('admin', 'investor'), schemaController.getSchemaLeaderboard);
+router.get('/:id/leaderboard', roleAuth('admin', 'investor', 'branch_manager'), schemaController.getSchemaLeaderboard);
 router.put('/:id', authMiddleware, schemaController.updateSchema);
 router.delete('/:id', authMiddleware, schemaController.deleteSchema);
 

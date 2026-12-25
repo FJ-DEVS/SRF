@@ -6,7 +6,9 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000
 const LOGIN_PATHS = {
   roller: '/roller/login',
   accounts: '/accounts/login',
-  crm: '/crm/login'
+  crm: '/crm/login',
+  investor: '/investor/login',
+  branch_manager: '/branch-manager/login'
 };
 
 const api = axios.create({

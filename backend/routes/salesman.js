@@ -14,9 +14,9 @@ router.get('/verify', salesmanAuthMiddleware, salesmanController.verifySalesman)
 // Admin only routes - Salesman management
 router.post('/', authMiddleware, salesmanController.createSalesman);
 router.get('/', authMiddleware, salesmanController.getAllSalesmen);
-// Just ids and names, for report filters — readable by investors, who must
-// never get the full records (they carry the passwords)
-router.get('/names', roleAuth('admin', 'investor'), salesmanController.getSalesmanNames);
+// Just ids and names, for report filters — readable by investors and branch
+// managers, who must never get the full records (they carry the passwords)
+router.get('/names', roleAuth('admin', 'investor', 'branch_manager'), salesmanController.getSalesmanNames);
 router.get('/:id', authMiddleware, salesmanController.getSalesman);
 router.put('/:id', authMiddleware, salesmanController.updateSalesman);
 router.put('/:id/permissions', authMiddleware, salesmanController.updateSalesmanPermissions);

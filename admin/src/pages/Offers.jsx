@@ -179,7 +179,12 @@ const Offers = () => {
                         </div>
                       </td>
                       <td>{day(offer.fromDate)} – {day(offer.toDate)}</td>
-                      <td className="text-right tabular-nums">{num(offer.items?.length)}</td>
+                      <td className="text-right tabular-nums">
+                        {num(offer.items?.length)}
+                        {offer.summary?.soldOut > 0 && (
+                          <span className="block text-[11px] text-slate-400">{num(offer.summary.soldOut)} sold out</span>
+                        )}
+                      </td>
                       <td className="text-right tabular-nums">{num(offer.summary?.sheets)}</td>
                       <td className="text-right tabular-nums">{num(offer.summary?.customers)}</td>
                       <td className="text-right font-semibold tabular-nums text-slate-900">
@@ -450,6 +455,7 @@ const OfferForm = ({ offer, initialMonths, onClose, onSaved }) => {
               </label>
             </div>
             <p className="mb-2 text-[11px] text-slate-400">
+              The offer covers the stock an item has when you add it. Once that is sold, or the last day is over, the item goes off the offer.
               Type a discount next to a category to give every item in it the same rupees off a sheet, then change single items if needed.
             </p>
 
@@ -598,6 +604,8 @@ const OfferReport = ({ offer, onClose }) => {
           'Sheets sold': i.sheets,
           'Discount (₹)': i.discount,
           Customers: i.customers,
+          'Offer stock': i.offerStock ?? '',
+          'Left on offer': i.offerLeft,
           'Stock left': i.stock ?? '',
         }))
       ),
@@ -718,6 +726,7 @@ const OfferReport = ({ offer, onClose }) => {
                         <th className="text-right">₹ off / sheet</th>
                         <th className="text-right">Sheets sold</th>
                         <th className="text-right">Discount</th>
+                        <th className="text-right">Left on offer</th>
                         <th className="text-right">Stock left</th>
                       </tr>
                     </thead>
@@ -729,6 +738,10 @@ const OfferReport = ({ offer, onClose }) => {
                           <td className="text-right tabular-nums">{money(i.perSheet)}</td>
                           <td className={`text-right tabular-nums ${i.sheets ? 'font-semibold text-emerald-700' : 'text-slate-400'}`}>{num(i.sheets)}</td>
                           <td className="text-right tabular-nums">{money(i.discount)}</td>
+                          <td className="text-right tabular-nums">
+                            {i.offerLeft > 0 ? num(i.offerLeft) : 'Sold out'}
+                            {i.offerStock != null && <span className="text-slate-400"> of {num(i.offerStock)}</span>}
+                          </td>
                           <td className="text-right tabular-nums">{i.stock == null ? '—' : num(i.stock)}</td>
                         </tr>
                       ))}

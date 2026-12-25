@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import api from '../../utils/api';
+import { useLiveTick } from '../../utils/live';
 import PdfButton from '../PdfButton';
 import { downloadReportPdf } from '../../utils/reportPdf';
 import { categoryLabel } from '../../utils/categorySales';
@@ -21,6 +22,7 @@ const hasSales = (r) => r.today || r.week || r.month;
 // GET /orders/stats/sales-snapshot — salesman: an id, 'unassigned', or '' for
 // every salesman together
 export const useSalesSnapshot = (salesman = '') => {
+  const tick = useLiveTick();
   const [result, setResult] = useState({ key: null, data: null, error: null });
   const key = salesman || '';
 
@@ -37,12 +39,12 @@ export const useSalesSnapshot = (salesman = '') => {
       .catch((error) => {
         if (stale) return;
         console.error('Error fetching sales snapshot:', error);
-        setResult({ key, data: null, error: error.response?.data?.message || 'Could not load' });
+        setResult((r) => ({ key, data: r.key === key ? r.data : null, error: error.response?.data?.message || 'Could not load' }));
       });
     return () => {
       stale = true;
     };
-  }, [key]);
+  }, [key, tick]);
 
   return result.key === key ? result : { key, data: null, error: null };
 };

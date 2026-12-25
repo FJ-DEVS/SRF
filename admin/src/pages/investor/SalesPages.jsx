@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../utils/api';
+import { useAuth } from '../../context/AuthContext';
 import PageHeader from '../../components/PageHeader';
 import ChartFrame from '../../components/ChartFrame';
 import BreakdownReport from '../../components/investor/BreakdownReport';
@@ -9,25 +10,29 @@ import StockRatioReport from '../../components/investor/StockRatioReport';
 import InventoryReport from '../../components/investor/InventoryReport';
 import SalesSnapshot, { useSalesSnapshot, snapshotPdfTable } from '../../components/investor/SalesSnapshot';
 import TargetProgress from '../../components/investor/TargetProgress';
+import CustomerFolders from '../../components/investor/CustomerFolders';
 import { PeriodTabs, StatTiles, FilterRow } from '../../components/investor/InvestorBits';
 import { useMonths, useSalesBreakdown, num, toSeries, periodText, UNASSIGNED_ID } from '../../components/investor/salesReport';
 import { categoryLabel } from '../../utils/categorySales';
 import { ArrowLeft, Layers, Users, UserCircle } from 'lucide-react';
 
-// The investor's sales reports. Every figure is billed pieces, by when
+// The investor's and the branch manager's sales reports. Every figure is billed pieces, by when
 // they were billed, less completed returns when they came back.
 // Salesmen are the salesman each customer is assigned to today.
 
 const BASIS = 'Billed pieces, less returns on the day they came back';
 
-// Opening a category, salesman or customer keeps the period
+// Opening a category, salesman or customer keeps the period, and stays in
+// the dashboard of whoever is signed in
 const useOpeners = (months) => {
   const navigate = useNavigate();
-  const go = (path, key, value) => navigate(`${path}?${key}=${encodeURIComponent(value)}&period=${months}`);
+  const { user } = useAuth();
+  const base = user?.role === 'branch_manager' ? '/branch-manager' : '/investor';
+  const go = (path, key, value) => navigate(`${base}${path}?${key}=${encodeURIComponent(value)}&period=${months}`);
   return {
-    category: (name) => go('/investor/categories/view', 'category', name),
-    salesman: (id) => go('/investor/salesmen/view', 'salesman', id),
-    customer: (id) => (id && id !== 'deleted' ? go('/investor/customers/view', 'customer', id) : undefined)
+    category: (name) => go('/categories/view', 'category', name),
+    salesman: (id) => go('/salesmen/view', 'salesman', id),
+    customer: (id) => (id && id !== 'deleted' ? go('/customers/view', 'customer', id) : undefined)
   };
 };
 
@@ -398,6 +403,7 @@ const TopCategories = ({ data, months, customer }) => {
 };
 
 export const InvestorCustomerView = () => {
+  const { user } = useAuth();
   const [params] = useSearchParams();
   const customer = params.get('customer') || '';
   const [months, setMonths] = useMonths();
@@ -460,6 +466,7 @@ export const InvestorCustomerView = () => {
             pdfContext={[`Customer: ${info?.name || ''}`, `Salesman: ${info?.salesman || 'not assigned'}`]}
             chart={false}
           />
+          {user?.role === 'branch_manager' && info && <CustomerFolders customer={customer} name={info.name} />}
         </>
       )}
     </div>

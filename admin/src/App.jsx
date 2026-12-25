@@ -6,6 +6,7 @@ import RollerLayout from './components/RollerLayout';
 import AccountsLayout from './components/AccountsLayout';
 import CrmLayout from './components/CrmLayout';
 import InvestorLayout from './components/InvestorLayout';
+import BranchManagerLayout from './components/BranchManagerLayout';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -18,7 +19,6 @@ import ReorderLevels from './pages/ReorderLevels';
 import Cargo from './pages/Cargo';
 import Orders from './pages/Orders';
 import FailedOrders from './pages/FailedOrders';
-import Consolidation from './pages/Consolidation';
 import Schemas from './pages/Schemas';
 import SchemaLeaderboard from './pages/SchemaLeaderboard';
 import Database from './pages/Database';
@@ -31,13 +31,18 @@ import AccountsUsers from './pages/AccountsUsers';
 import CrmUsers from './pages/CrmUsers';
 import Viewers from './pages/Viewers';
 import Investors from './pages/Investors';
+import BranchManagers from './pages/BranchManagers';
 import ClosingStock from './pages/ClosingStock';
 import SalesTargets from './pages/SalesTargets';
 import NonMovingStock from './pages/NonMovingStock';
 import Offers from './pages/Offers';
 import ShadeCards from './pages/ShadeCards';
 import InvestorLogin from './pages/investor/InvestorLogin';
+import BranchManagerLogin from './pages/investor/BranchManagerLogin';
+import BranchFolders from './pages/investor/BranchFolders';
+import BranchNewCounters from './pages/investor/BranchNewCounters';
 import InvestorOverview from './pages/investor/InvestorOverview';
+import { AdminConsolidation, InvestorConsolidation, BranchConsolidation } from './pages/investor/ConsolidationPages';
 import {
   InvestorCategories,
   InvestorCategoryView,
@@ -70,7 +75,8 @@ const HOME_PATHS = {
   roller: '/roller/orders',
   accounts: '/accounts/dashboard',
   crm: '/crm/customers',
-  investor: '/investor/dashboard'
+  investor: '/investor/dashboard',
+  branch_manager: '/branch-manager/categories'
 };
 const homeFor = (user) => HOME_PATHS[user?.role] || '/dashboard';
 
@@ -124,6 +130,16 @@ const InvestorRoute = ({ children }) => {
   return children;
 };
 
+const BranchManagerRoute = ({ children }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) return <Spinner />;
+  if (!user) return <Navigate to="/branch-manager/login" />;
+  if (user.role !== 'branch_manager') return <Navigate to={homeFor(user)} />;
+
+  return children;
+};
+
 const PublicRoute = ({ children }) => {
   const { user, loading } = useAuth();
 
@@ -140,6 +156,7 @@ const adminPages = [
   { path: '/crm-users', element: <CrmUsers /> },
   { path: '/viewers', element: <Viewers /> },
   { path: '/investors', element: <Investors /> },
+  { path: '/branch-managers', element: <BranchManagers /> },
   { path: '/closing-stock', element: <ClosingStock /> },
   { path: '/sales-targets', element: <SalesTargets /> },
   { path: '/non-moving', element: <NonMovingStock /> },
@@ -154,7 +171,7 @@ const adminPages = [
   { path: '/orders', element: <Orders /> },
   { path: '/failed-orders', element: <FailedOrders /> },
   { path: '/shade-cards', element: <ShadeCards /> },
-  { path: '/consolidation', element: <Consolidation /> },
+  { path: '/consolidation', element: <AdminConsolidation /> },
   { path: '/schemas', element: <Schemas /> },
   { path: '/schema-leaderboard', element: <SchemaLeaderboard /> },
   { path: '/outstandings', element: <Outstandings /> },
@@ -191,9 +208,27 @@ const investorPages = [
   { path: '/investor/salesmen/view', element: <InvestorSalesmanView /> },
   { path: '/investor/customers', element: <InvestorCustomers /> },
   { path: '/investor/customers/view', element: <InvestorCustomerView /> },
-  { path: '/investor/consolidation', element: <Consolidation /> },
+  { path: '/investor/consolidation', element: <InvestorConsolidation /> },
   { path: '/investor/leaderboard', element: <SchemaLeaderboard /> },
   { path: '/investor/non-moving', element: <NonMovingStock /> }
+];
+
+// The investor's sales reports without the overview and the full consolidation
+// report (theirs is customer-wise only), plus the admin's closing stock page
+// to view and compare
+const branchManagerPages = [
+  { path: '/branch-manager/categories', element: <InvestorCategories /> },
+  { path: '/branch-manager/categories/view', element: <InvestorCategoryView /> },
+  { path: '/branch-manager/salesmen', element: <InvestorSalesmen /> },
+  { path: '/branch-manager/salesmen/view', element: <InvestorSalesmanView /> },
+  { path: '/branch-manager/customers', element: <InvestorCustomers /> },
+  { path: '/branch-manager/customers/view', element: <InvestorCustomerView /> },
+  { path: '/branch-manager/consolidation', element: <BranchConsolidation /> },
+  { path: '/branch-manager/closing-stock', element: <ClosingStock /> },
+  { path: '/branch-manager/folders', element: <BranchFolders /> },
+  { path: '/branch-manager/new-counters', element: <BranchNewCounters /> },
+  { path: '/branch-manager/leaderboard', element: <SchemaLeaderboard /> },
+  { path: '/branch-manager/non-moving', element: <NonMovingStock /> }
 ];
 
 function App() {
@@ -251,6 +286,15 @@ function App() {
             element={
               <PublicRoute>
                 <InvestorLogin />
+              </PublicRoute>
+            }
+          />
+
+          <Route
+            path="/branch-manager/login"
+            element={
+              <PublicRoute>
+                <BranchManagerLogin />
               </PublicRoute>
             }
           />
@@ -315,10 +359,23 @@ function App() {
             />
           ))}
 
+          {branchManagerPages.map((page) => (
+            <Route
+              key={page.path}
+              path={page.path}
+              element={
+                <BranchManagerRoute>
+                  <BranchManagerLayout>{page.element}</BranchManagerLayout>
+                </BranchManagerRoute>
+              }
+            />
+          ))}
+
           <Route path="/roller" element={<Navigate to="/roller/orders" />} />
           <Route path="/accounts" element={<Navigate to="/accounts/dashboard" />} />
           <Route path="/crm" element={<Navigate to="/crm/customers" />} />
           <Route path="/investor" element={<Navigate to="/investor/dashboard" />} />
+          <Route path="/branch-manager" element={<Navigate to="/branch-manager/categories" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </Router>

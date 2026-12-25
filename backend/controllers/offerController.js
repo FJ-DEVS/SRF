@@ -11,6 +11,8 @@ const {
   istDayEnd,
   offerStatus,
   liveItemsFor,
+  orderedSheets,
+  offerStockLeft,
   offerLines,
   summarize,
   publicLine
@@ -38,8 +40,12 @@ const itemsChanged = () => {
 };
 
 // [{ item, discount }] from the admin form → offer items with the item's
-// name and category, or { error }
-const buildItems = async (rows) => {
+// name, category and offer stock, or { error }.
+//
+// The offer stock is what is in stock now, plus what the period's orders so
+// far already took (they count in the offer). When editing, `offer` is the
+// offer as it was: items already on it keep their stock.
+const buildItems = async (rows, { from, to }, offer = null) => {
   if (!Array.isArray(rows)) return { error: 'Items must be a list' };
   const seen = new Map();
   for (const row of rows) {
@@ -54,11 +60,32 @@ const buildItems = async (rows) => {
   }
   if (seen.size === 0) return { error: 'Add at least one item to the offer' };
 
-  const items = await Item.find({ _id: { $in: [...seen.keys()] } }).select('name category').lean();
+  const items = await Item.find({ _id: { $in: [...seen.keys()] } }).select('name category quantity').lean();
   if (items.length !== seen.size) return { error: 'Some of the items no longer exist' };
+
+  const now = new Date();
+  const ids = [...seen.keys()];
+  const ordered = await orderedSheets(ids, from, now);
+  const before = offer && +offer.fromDate !== +from ? await orderedSheets(ids, offer.fromDate, now) : ordered;
+  const kept = new Map((offer?.items || []).map((i) => [String(i.item), i.stock]));
+  const stockOf = (item) => {
+    const id = String(item._id);
+    const sold = ordered.get(id) || 0;
+    // A moved start date changes which orders count, not what is left
+    if (kept.get(id) != null) return Math.max(0, kept.get(id) + sold - (before.get(id) || 0));
+    // On an offer that ended before the stock was kept
+    if (kept.has(id) && to < now) return null;
+    return (item.quantity || 0) + sold;
+  };
   return {
     items: items
-      .map((i) => ({ item: i._id, itemName: i.name, category: i.category || '', discount: seen.get(String(i._id)) }))
+      .map((i) => ({
+        item: i._id,
+        itemName: i.name,
+        category: i.category || '',
+        discount: seen.get(String(i._id)),
+        stock: stockOf(i)
+      }))
       .sort((a, b) => a.category.localeCompare(b.category) || a.itemName.localeCompare(b.itemName))
   };
 };
@@ -142,7 +169,7 @@ exports.createOffer = async (req, res) => {
     if (!name || !String(name).trim()) return fail(res, 400, 'Offer name is required');
     const period = readPeriod(fromDate, toDate);
     if (period.error) return fail(res, 400, period.error);
-    const built = await buildItems(items);
+    const built = await buildItems(items, period);
     if (built.error) return fail(res, 400, built.error);
     const clash = await findClash(built.items, period.from, period.to);
     if (clash) {
@@ -174,9 +201,11 @@ exports.getOffers = async (req, res) => {
     for (const offer of offers) {
       const lines = await offerLines(offer, { liveItems: live });
       const s = summarize(lines, now);
+      const left = await offerStockLeft(offer, { liveItems: live, now });
       data.push({
         ...withStatus(offer, now),
         summary: {
+          soldOut: [...left.values()].filter((n) => n <= 0).length,
           discount: s.discount,
           billed: s.billed,
           pending: s.pending,
@@ -216,14 +245,15 @@ exports.updateOffer = async (req, res) => {
       offer.name = String(name).trim();
     }
     if (note !== undefined) offer.note = String(note || '').trim();
+    const was = { fromDate: offer.fromDate, items: offer.toObject().items };
     if (fromDate !== undefined || toDate !== undefined) {
       const period = readPeriod(fromDate, toDate);
       if (period.error) return fail(res, 400, period.error);
       offer.fromDate = period.from;
       offer.toDate = period.to;
     }
-    if (items !== undefined) {
-      const built = await buildItems(items);
+    if (items !== undefined || fromDate !== undefined || toDate !== undefined) {
+      const built = await buildItems(items ?? was.items, { from: offer.fromDate, to: offer.toDate }, was);
       if (built.error) return fail(res, 400, built.error);
       offer.items = built.items;
     }
@@ -281,6 +311,7 @@ exports.getOfferReport = async (req, res) => {
 
     const live = await liveItemsFor([offer]);
     const lines = await offerLines(offer, { liveItems: live });
+    const left = await offerStockLeft(offer, { liveItems: live, now });
     const customerIds = [...new Set(lines.map((l) => l.customerId))];
     const customers = await Customer.find({ _id: { $in: customerIds } })
       .select('name phone assignedSalesman')
@@ -315,6 +346,8 @@ exports.getOfferReport = async (req, res) => {
           category: live.get(id)?.category ?? i.category,
           perSheet: i.discount,
           stock: live.get(id)?.quantity ?? null,
+          offerStock: i.stock ?? null,
+          offerLeft: left.get(id),
           sheets: moved?.sheets || 0,
           discount: moved?.discount || 0,
           customers: new Set(lines.filter((l) => l.itemId === id && l.quantity > 0).map((l) => l.customerId)).size
@@ -347,9 +380,12 @@ const offersForApp = (now) =>
     .lean();
 
 // An offer's items as the app lists them, narrowed to the categories open to
-// the signed-in user (null: all)
-const appItems = (offer, live, allowed) =>
-  offer.items
+// the signed-in user (null: all). `stock` is the sheets still on offer; an
+// item with none left is off a running offer.
+const appItems = async (offer, live, allowed, now) => {
+  const left = await offerStockLeft(offer, { liveItems: live, now });
+  const running = offerStatus(offer, now) === 'active';
+  return offer.items
     .map((i) => {
       const id = String(i.item);
       const item = live.get(id);
@@ -358,19 +394,28 @@ const appItems = (offer, live, allowed) =>
         name: item?.name || i.itemName,
         category: item?.category ?? i.category,
         discount: i.discount,
-        stock: item ? item.quantity || 0 : 0
+        stock: left.get(id)
       };
     })
     .filter((i) => allowed === null || allowed.includes(i.category || ''))
+    .filter((i) => !running || i.stock > 0)
     .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+};
 
-const offerHeader = (offer, now) => ({
+// For the app an offer is over at its last day, or once everything on it that
+// this user could buy is sold
+const appStatus = (offer, items, now) => {
+  const status = offerStatus(offer, now);
+  return status === 'active' && items.length === 0 ? 'ended' : status;
+};
+
+const offerHeader = (offer, items, now) => ({
   _id: offer._id,
   name: offer.name,
   note: offer.note || '',
   fromDate: offer.fromDate,
   toDate: offer.toDate,
-  status: offerStatus(offer, now)
+  status: appStatus(offer, items, now)
 });
 
 // GET /api/offers/customer/my — signed-in customer: each offer's items, and
@@ -394,12 +439,12 @@ exports.getMyOffersCustomer = async (req, res) => {
       const s = summarize(lines, now);
       thisMonth += s.thisMonth;
       total += s.discount;
-      const items = appItems(offer, live, allowed);
+      const items = await appItems(offer, live, allowed, now);
       // An ended offer the shop got nothing from is of no more use to them
-      if (offerStatus(offer, now) === 'ended' && s.discount <= 0) continue;
+      if (appStatus(offer, items, now) === 'ended' && s.discount <= 0) continue;
       if (items.length === 0 && s.discount <= 0) continue;
       data.push({
-        ...offerHeader(offer, now),
+        ...offerHeader(offer, items, now),
         items,
         savings: { ...s, lines: lines.map(publicLine) }
       });
@@ -453,10 +498,11 @@ exports.getMyOffersSalesman = async (req, res) => {
       const offerMonth = rows.reduce((a, r) => a + r.thisMonth, 0);
       thisMonth += offerMonth;
       total += offerTotal;
-      if (offerStatus(offer, now) === 'ended' && rows.length === 0) continue;
+      const items = await appItems(offer, live, allowed, now);
+      if (appStatus(offer, items, now) === 'ended' && rows.length === 0) continue;
       data.push({
-        ...offerHeader(offer, now),
-        items: appItems(offer, live, allowed),
+        ...offerHeader(offer, items, now),
+        items,
         summary: {
           discount: offerTotal,
           billed: rows.reduce((a, r) => a + r.billed, 0),

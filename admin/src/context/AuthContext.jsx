@@ -21,7 +21,8 @@ const VERIFY_PATHS = {
   roller: '/rollers/verify',
   accounts: '/accounts/verify',
   crm: '/crm/verify',
-  investor: '/investors/verify'
+  investor: '/investors/verify',
+  branch_manager: '/branch-managers/verify'
 };
 
 export const AuthProvider = ({ children }) => {
@@ -72,6 +73,7 @@ export const AuthProvider = ({ children }) => {
   const loginAccounts = (username, password) => signIn('/accounts/login', username, password);
   const loginCrm = (username, password) => signIn('/crm/login', username, password);
   const loginInvestor = (username, password) => signIn('/investors/login', username, password);
+  const loginBranchManager = (username, password) => signIn('/branch-managers/login', username, password);
 
   const logout = () => {
     setRevokedNotice('');
@@ -126,7 +128,7 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider
-      value={{ user, login, loginRoller, loginAccounts, loginCrm, loginInvestor, logout, loading, revokedNotice, setRevokedNotice }}
+      value={{ user, login, loginRoller, loginAccounts, loginCrm, loginInvestor, loginBranchManager, logout, loading, revokedNotice, setRevokedNotice }}
     >
       {children}
     </AuthContext.Provider>

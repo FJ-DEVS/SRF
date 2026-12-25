@@ -43,6 +43,8 @@ const rollerRoutes = require('./routes/roller');
 const accountsManagerRoutes = require('./routes/accountsManager');
 const crmManagerRoutes = require('./routes/crmManager');
 const investorRoutes = require('./routes/investor');
+const branchManagerRoutes = require('./routes/branchManager');
+const branchReportRoutes = require('./routes/branchReport');
 const placementRoutes = require('./routes/placement');
 const uploadRoutes = require('./routes/upload');
 const databaseRoutes = require('./routes/database');
@@ -74,6 +76,8 @@ app.use('/api/rollers', rollerRoutes);
 app.use('/api/accounts', accountsManagerRoutes);
 app.use('/api/crm', crmManagerRoutes);
 app.use('/api/investors', investorRoutes);
+app.use('/api/branch-managers', branchManagerRoutes);
+app.use('/api/branch-reports', branchReportRoutes);
 app.use('/api/placements', placementRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/database', databaseRoutes);
@@ -254,6 +258,7 @@ mongoose.connection.once('open', () => {
   migratePlacementCapacity().catch(console.error);
   migrateSchemaAllocations().catch(console.error);
   migrateCustomerAppLogins().catch(console.error);
+  require('./utils/offerSavings').migrateOfferStock().catch(console.error);
   // Each category's stock on hand, written against the month every half
   // hour — what the month closes with stays as its closing stock
   startClosingStockSnapshots();

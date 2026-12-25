@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import api from '../utils/api';
+import { useLiveTick } from '../utils/live';
+import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import DailyStock from '../components/DailyStock';
 import { RangeSelect, FilterRow } from '../components/investor/InvestorBits';
@@ -13,6 +15,7 @@ import { Boxes, RotateCcw, Target } from 'lucide-react';
 // records the figures itself (stock on hand, every half hour, against the
 // running month); here the admin types in months from before it did, or
 // corrects one. A typed figure wins; clearing it brings the recorded one back.
+// A branch manager gets the same page to view and compare, nothing to type.
 
 const cellKey = (category, month) => `${category}\u0000${month}`;
 
@@ -176,7 +179,15 @@ const TargetEditor = ({ target, onSaved }) => {
   );
 };
 
+// The same cell for someone who may only look
+const ReadOnlyCell = ({ value }) => (
+  <td className="px-3 py-2 text-right tabular-nums text-slate-700">{value == null ? '—' : num(value)}</td>
+);
+
 const ClosingStock = () => {
+  const { user } = useAuth();
+  const canEdit = user?.role === 'admin';
+  const tick = useLiveTick();
   const [view, setView] = useState('daily');
   const [period, setPeriod] = useState(currentPeriod);
   const [data, setData] = useState(null);
@@ -203,7 +214,7 @@ const ClosingStock = () => {
     return () => {
       stale = true;
     };
-  }, [key, attempt]);
+  }, [key, attempt, tick]);
 
   // A saved cell updates the table in place, no reload
   const onSaved = useCallback((category, index, value) => {
@@ -227,7 +238,9 @@ const ClosingStock = () => {
         subtitle={
           view === 'daily'
             ? "Every item's stock as a day closed — pick a day, set it against another, and find where a figure went wrong"
-            : "Each category's stock at the end of each month — set against the month's sales for the sale : stock ratio on the investor dashboard"
+            : !canEdit
+              ? "Each category's stock at the end of each month, side by side"
+              : "Each category's stock at the end of each month — set against the month's sales for the sale : stock ratio on the investor dashboard"
         }
       />
       <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[13px] font-medium" role="tablist">
@@ -252,12 +265,17 @@ const ClosingStock = () => {
       <>
       <FilterRow>
         <RangeSelect months={period} onChange={setPeriod} />
-        {data && <TargetEditor target={data.target} onSaved={(target) => setData((d) => ({ ...d, target }))} />}
+        {canEdit && data && <TargetEditor target={data.target} onSaved={(target) => setData((d) => ({ ...d, target }))} />}
         <p className="text-[12px] text-slate-500">
           The server records every category's stock on hand through the month; what it holds when the month ends is the
-          closing stock. Type a figure to fill an earlier month or correct one —{' '}
-          <span className="font-semibold text-indigo-700">typed figures</span> replace the{' '}
-          <span className="text-slate-400">recorded ones</span> shown faintly. Clear a typed figure to go back.
+          closing stock.
+          {canEdit && (
+            <>
+              {' '}Type a figure to fill an earlier month or correct one —{' '}
+              <span className="font-semibold text-indigo-700">typed figures</span> replace the{' '}
+              <span className="text-slate-400">recorded ones</span> shown faintly. Clear a typed figure to go back.
+            </>
+          )}
         </p>
       </FilterRow>
 
@@ -302,16 +320,20 @@ const ClosingStock = () => {
                     <td className={`sticky left-0 z-10 bg-white px-4 py-2 font-medium sm:px-5 ${row.category ? 'text-slate-800' : 'italic text-slate-500'}`}>
                       {categoryLabel(row.category)}
                     </td>
-                    {data.months.map((m, i) => (
-                      <StockCell
-                        key={cellKey(row.category, m.key)}
-                        row={row}
-                        index={i}
-                        month={m}
-                        live={data.live}
-                        onSaved={onSaved}
-                      />
-                    ))}
+                    {data.months.map((m, i) =>
+                      canEdit ? (
+                        <StockCell
+                          key={cellKey(row.category, m.key)}
+                          row={row}
+                          index={i}
+                          month={m}
+                          live={data.live}
+                          onSaved={onSaved}
+                        />
+                      ) : (
+                        <ReadOnlyCell key={cellKey(row.category, m.key)} value={row.values[i]} />
+                      )
+                    )}
                   </tr>
                 ))}
               </tbody>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import api from '../utils/api';
+import { useLiveTick } from '../utils/live';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/PageHeader';
 import PdfButton from '../components/PdfButton';
@@ -38,6 +39,7 @@ const idleText = (r) => (r.idleMonths >= 6 ? '6+ months' : `${r.idleMonths} mont
 
 const NonMovingStock = () => {
   const { user } = useAuth();
+  const tick = useLiveTick();
   const isAdmin = user?.role === 'admin';
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -66,7 +68,7 @@ const NonMovingStock = () => {
     return () => {
       stale = true;
     };
-  }, [withEmpty, attempt]);
+  }, [withEmpty, attempt, tick]);
 
   const items = useMemo(() => data?.items || [], [data]);
 

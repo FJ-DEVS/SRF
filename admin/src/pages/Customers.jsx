@@ -15,15 +15,41 @@ import {
 } from 'lucide-react';
 
 // Marks a customer whose shop can sign into the mobile app, with how many logins
-const AppLoginBadge = ({ count }) => (
-  <span
-    className="srf-badge shrink-0 bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200"
-    title={`${count} app login${count === 1 ? '' : 's'}`}
-  >
-    <Smartphone className="h-3 w-3" />
-    App{count > 1 && ` · ${count}`}
-  </span>
-);
+// How long ago, in words: "today", "3d ago", "2mo ago"
+const ago = (date) => {
+  if (!date) return 'never';
+  const days = Math.floor((Date.now() - new Date(date)) / 86400000);
+  if (days < 1) return 'today';
+  if (days < 60) return `${days}d ago`;
+  return `${Math.floor(days / 30)}mo ago`;
+};
+
+// Logins not used for this many days count as idle
+const IDLE_DAYS = 30;
+
+// When any of a customer's logins last opened the app, or null
+const lastUsed = (customer) =>
+  (customer?.appUsers || []).reduce((latest, u) => {
+    if (!u.lastSeenAt) return latest;
+    return !latest || new Date(u.lastSeenAt) > new Date(latest) ? u.lastSeenAt : latest;
+  }, null);
+
+// The app is activated for this customer: how many logins, and when the app
+// was last used — amber once nobody has opened it for IDLE_DAYS
+const AppLoginBadge = ({ customer }) => {
+  const count = customer.appUsers.length;
+  const seen = lastUsed(customer);
+  const idle = !seen || Date.now() - new Date(seen) > IDLE_DAYS * 86400000;
+  return (
+    <span
+      className={`srf-badge shrink-0 !normal-case ring-1 ring-inset ${idle ? 'bg-amber-50 text-amber-700 ring-amber-200' : 'bg-sky-50 text-sky-700 ring-sky-200'}`}
+      title={`App activated · ${count} login${count === 1 ? '' : 's'} · last used ${ago(seen)}`}
+    >
+      <Smartphone className="h-3 w-3" />
+      App{count > 1 && ` · ${count}`} · {seen ? ago(seen) : 'not used'}
+    </span>
+  );
+};
 
 // One app login row in the form. `key` only tells rows apart while editing;
 // `_id` marks a login that already exists (its password may be left blank).
@@ -69,6 +95,8 @@ const Customers = () => {
   const [filterPayment, setFilterPayment] = useState('');
   // A salesman's id, 'none' for unassigned customers, or '' for everyone
   const [filterSalesman, setFilterSalesman] = useState('');
+  // App use: activated / not used for IDLE_DAYS / no app
+  const [filterApp, setFilterApp] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [pagination, setPagination] = useState({ total: 0, pages: 0 });
@@ -95,7 +123,7 @@ const Customers = () => {
 
   useEffect(() => {
     fetchCustomers();
-  }, [searchTerm, filterBlocked, filterPayment, filterSalesman, sortBy, currentPage, pageSize]);
+  }, [searchTerm, filterBlocked, filterPayment, filterSalesman, filterApp, sortBy, currentPage, pageSize]);
 
   // The salesman filter needs the list up front; the form refreshes it on open
   useEffect(() => {
@@ -108,7 +136,7 @@ const Customers = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, filterBlocked, filterPayment, filterSalesman, sortBy, pageSize]);
+  }, [searchTerm, filterBlocked, filterPayment, filterSalesman, filterApp, sortBy, pageSize]);
 
   const fetchSalesmen = async () => {
     try {
@@ -125,6 +153,10 @@ const Customers = () => {
       if (filterBlocked !== '') params.isBlocked = filterBlocked;
       if (filterPayment !== '') params.paymentRating = filterPayment;
       if (filterSalesman !== '') params.assignedSalesman = filterSalesman;
+      if (filterApp !== '') {
+        params.appStatus = filterApp;
+        if (filterApp === 'unused') params.days = IDLE_DAYS;
+      }
       const response = await api.get('/customers', { params });
       if (response.data.success) {
         setCustomers(response.data.data);
@@ -362,7 +394,15 @@ const Customers = () => {
           type: 'text',
           key: `login-${u._id}`
         },
-        { label: `Password ${i + 1}`, value: u.plainPassword || '', type: 'password', key: `password-${u._id}` }
+        { label: `Password ${i + 1}`, value: u.plainPassword || '', type: 'password', key: `password-${u._id}` },
+        {
+          label: `Last used ${i + 1}`,
+          value: u.lastSeenAt
+            ? `${new Date(u.lastSeenAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })} (${ago(u.lastSeenAt)})`
+            : 'Not used since this was added',
+          type: 'text',
+          key: `seen-${u._id}`
+        }
       ])
       : [{ label: 'App Login', value: 'No app login', type: 'text', key: 'login' }]),
     { label: 'Status', value: customer?.isBlocked ? 'Blocked' : 'Active', type: 'badge', key: 'status' },
@@ -421,7 +461,7 @@ const Customers = () => {
       </PageHeader>
 
       {/* Toolbar */}
-      <FilterPanel active={[searchTerm, filterBlocked, filterPayment, filterSalesman]}>
+      <FilterPanel active={[searchTerm, filterBlocked, filterPayment, filterSalesman, filterApp]}>
         <div className="srf-toolbar sm:flex-row sm:items-center">
           <div className="relative w-full sm:max-w-sm">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -451,6 +491,12 @@ const Customers = () => {
               {salesmen.map((s) => (
                 <option key={s._id} value={s._id}>{s.name}</option>
               ))}
+            </select>
+            <select value={filterApp} onChange={(e) => setFilterApp(e.target.value)} aria-label="App use">
+              <option value="">App: all</option>
+              <option value="active">App activated</option>
+              <option value="unused">App not used {IDLE_DAYS}+ days</option>
+              <option value="none">No app login</option>
             </select>
             <SortSelect value={sortBy} onChange={setSortBy} />
           </div>
@@ -492,7 +538,7 @@ const Customers = () => {
                       <td className="max-w-[260px]">
                         <div className="flex items-center gap-1.5">
                           <p className="truncate font-semibold text-slate-900">{customer.name}</p>
-                          {customer.appUsers?.length > 0 && <AppLoginBadge count={customer.appUsers.length} />}
+                          {customer.appUsers?.length > 0 && <AppLoginBadge customer={customer} />}
                         </div>
                         {customer.gstin &&<p className="truncate text-[11px] text-slate-400">GSTIN: {customer.gstin}</p>}
                         <div className="mt-0.5 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
@@ -554,7 +600,7 @@ const Customers = () => {
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      {customer.appUsers?.length > 0 && <AppLoginBadge count={customer.appUsers.length} />}
+                      {customer.appUsers?.length > 0 && <AppLoginBadge customer={customer} />}
                       {customer.isBlocked && (
                         <span className="srf-badge shrink-0 bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200">Blocked</span>
                       )}

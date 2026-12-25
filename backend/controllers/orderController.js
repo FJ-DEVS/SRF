@@ -18,6 +18,7 @@ const { decorateCheckLevel, categoryCheckLevels, belowCheckLevelQuery } = requir
 const { itemNameKeyStages, ITEM_NAME_SORTS } = require('../utils/itemNameSort');
 const { allowedCustomerIds, allowedCargoIds, allowedCategoryNames, firstForbiddenItem } = require('../utils/permissions');
 const { activeRestrictionFor } = require('../utils/orderRestriction');
+const { offerItemsFlipped } = require('../utils/offerSavings');
 
 // Why a sell order's lines may not go out — an item whose category is not
 // open to whoever is placing it. Only the placer's own permissions apply: a
@@ -48,11 +49,14 @@ const categoryPermissionError = async (lines, user, session = null) => {
 // reloading the whole catalogue; other sockets get the bare event and reload
 // over the API. Called after the commit, so the numbers are the ones now
 // stored. Fire and forget — a failure falls back to the bare event.
-const emitStockChanged = async (lines) => {
+// `sold`: the lines went out of stock, rather than came in.
+const emitStockChanged = async (lines, { sold = false } = {}) => {
   try {
     const ids = [...new Set(lines.map((l) => String(l.item?._id ?? l.item)))];
     const items = await Item.find({ _id: { $in: ids } }).select('quantity').lean();
     socket.emitStockChanged(items.map((i) => ({ id: String(i._id), quantity: i.quantity })));
+    // Counts alone don't tell an app that an item went off (or back on) offer
+    if (await offerItemsFlipped(lines, sold)) socket.emitStockChanged();
   } catch (error) {
     console.error('Emit stock change error:', error);
     try { socket.emitStockChanged(); } catch { /* socket not up */ }
@@ -629,7 +633,7 @@ exports.createOrder = async (req, res) => {
     getIO().emit('orders_updated');
     // A sell order took its lines out of stock — every other phone showing
     // those items needs the new counts
-    if (type === 'sell order') emitStockChanged(items);
+    if (type === 'sell order') emitStockChanged(items, { sold: true });
 
     res.status(201).json({
       success: true,

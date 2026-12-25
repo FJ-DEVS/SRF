@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { ArrowUpRight, ChevronLeft, ChevronRight, Search, Users } from 'lucide-react';
 import api from '../../utils/api';
+import { useLiveTick } from '../../utils/live';
 import ChartFrame from '../ChartFrame';
 import PdfButton from '../PdfButton';
 import MonthlyLinesChart from '../MonthlyLinesChart';
@@ -23,6 +24,7 @@ const BAR_NEGATIVE = '#e34948';
 // GET /orders/stats/customer-categories, holding the last page while the next
 // one loads so the cards don't jump
 const useCustomerCategories = (query) => {
+  const tick = useLiveTick();
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify(query);
   const ticket = `${key}#${attempt}`;
@@ -48,7 +50,7 @@ const useCustomerCategories = (query) => {
     return () => {
       stale = true;
     };
-  }, [key, ticket]);
+  }, [key, ticket, tick]);
 
   return {
     data: result.data,

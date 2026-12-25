@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldCheck, Disc3, Calculator, Headset, LineChart, ArrowRight } from 'lucide-react';
+import { ShieldCheck, Disc3, Calculator, Headset, LineChart, Store, ArrowRight } from 'lucide-react';
 import logo1 from '../assets/logo1.png';
 
 const ROLES = [
@@ -43,6 +43,14 @@ const ROLES = [
     text: 'Sales reports and charts by category, salesman and customer.',
     accent: 'group-hover:border-violet-300 group-hover:bg-violet-50/60',
     iconWrap: 'bg-violet-50 text-violet-600 ring-violet-100'
+  },
+  {
+    path: '/branch-manager/login',
+    icon: Store,
+    title: 'Branch Manager',
+    text: 'Live sales, closing stock, leaderboard and non-moving stock.',
+    accent: 'group-hover:border-teal-300 group-hover:bg-teal-50/60',
+    iconWrap: 'bg-teal-50 text-teal-600 ring-teal-100'
   }
 ];
 

@@ -102,6 +102,8 @@ const ShadeCardOrderBoard = ({ role }) => {
   const [salesman, setSalesman] = useState('');
   const [recipientType, setRecipientType] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
+  const [shadeCard, setShadeCard] = useState('');
+  const [cargo, setCargo] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
@@ -116,6 +118,8 @@ const ShadeCardOrderBoard = ({ role }) => {
 
   const [salesmen, setSalesmen] = useState([]);
   const [types, setTypes] = useState([]);
+  const [cardOptions, setCardOptions] = useState([]);
+  const [cargoOptions, setCargoOptions] = useState([]);
   const [detail, setDetail] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [alert, setAlert] = useState(null);
@@ -133,7 +137,7 @@ const ShadeCardOrderBoard = ({ role }) => {
     return () => clearTimeout(t);
   }, [search]);
 
-  useEffect(() => { setPage(1); }, [tab, debounced, salesman, recipientType, paymentStatus, from, to, pageSize]);
+  useEffect(() => { setPage(1); }, [tab, debounced, salesman, recipientType, paymentStatus, shadeCard, cargo, from, to, pageSize]);
 
   const filterParams = useCallback(() => {
     const params = {};
@@ -141,10 +145,12 @@ const ShadeCardOrderBoard = ({ role }) => {
     if (salesman) params.salesman = salesman;
     if (recipientType) params.recipientType = recipientType;
     if (paymentStatus) params.paymentStatus = paymentStatus;
+    if (shadeCard) params.shadeCard = shadeCard;
+    if (cargo) params.cargo = cargo;
     if (from) params.from = from;
     if (to) params.to = to;
     return params;
-  }, [debounced, salesman, recipientType, paymentStatus, from, to]);
+  }, [debounced, salesman, recipientType, paymentStatus, shadeCard, cargo, from, to]);
 
   const load = useCallback(async ({ silent = false } = {}) => {
     try {
@@ -177,6 +183,12 @@ const ShadeCardOrderBoard = ({ role }) => {
       .catch(() => {});
     api.get('/shade-cards/recipient-types')
       .then((res) => setTypes(res.data?.data || []))
+      .catch(() => {});
+    api.get('/shade-cards/cards')
+      .then((res) => setCardOptions(res.data?.data || []))
+      .catch(() => {});
+    api.get('/cargo/options', { params: { limit: 1000 } })
+      .then((res) => setCargoOptions(res.data?.data || []))
       .catch(() => {});
   }, [showFilters]);
 
@@ -266,10 +278,12 @@ const ShadeCardOrderBoard = ({ role }) => {
     setSalesman('');
     setRecipientType('');
     setPaymentStatus('');
+    setShadeCard('');
+    setCargo('');
     setFrom('');
     setTo('');
   };
-  const filtered = Boolean(search || salesman || recipientType || paymentStatus || from || to);
+  const filtered = Boolean(search || salesman || recipientType || paymentStatus || shadeCard || cargo || from || to);
 
   const actions = (order, { large = false } = {}) => {
     const { next, back } = movesFor(role, order.status);
@@ -432,6 +446,19 @@ const ShadeCardOrderBoard = ({ role }) => {
                 <option value="">All customer types</option>
                 {types.map((t) => (
                   <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+              <select value={shadeCard} onChange={(e) => setShadeCard(e.target.value)} className="w-full lg:w-40" aria-label="Shade card">
+                <option value="">All shade cards</option>
+                {cardOptions.map((c) => (
+                  <option key={c._id} value={c._id}>{c.name}</option>
+                ))}
+              </select>
+              <select value={cargo} onChange={(e) => setCargo(e.target.value)} className="w-full lg:w-40" aria-label="Cargo">
+                <option value="">All cargos</option>
+                <option value="none">No cargo</option>
+                {cargoOptions.map((c) => (
+                  <option key={c._id} value={c._id}>{c.name}</option>
                 ))}
               </select>
               <select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)} className="w-full lg:w-36">

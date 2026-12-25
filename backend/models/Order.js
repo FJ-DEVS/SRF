@@ -190,6 +190,8 @@ const orderSchema = new mongoose.Schema({
 
 // The roller's chat reads one customer's orders newest first, a page at a time
 orderSchema.index({ customerName: 1, createdAt: -1 });
+// Item lists add up what was ordered in a running offer's period
+orderSchema.index({ type: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Order', orderSchema);
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../utils/api';
+import { useLiveTick } from '../../utils/live';
 import { RANGE_LABELS, categoryId, categoryLabel } from '../../utils/categorySales';
 import { QUARTERS, fyLabel, fyOf, fyRange, quarterRange } from '../../utils/financialYear';
 
@@ -214,6 +215,7 @@ export const useMonths = () => {
 // query. `query` is a plain object; undefined values are left out. Holds the
 // previous result while a new one loads, so charts keep their frame.
 export const useSalesBreakdown = (query) => {
+  const tick = useLiveTick();
   const [attempt, setAttempt] = useState(0);
   // `months` is the page's period (see above), sent as the server reads it
   const { months: period, ...rest } = query;
@@ -242,7 +244,7 @@ export const useSalesBreakdown = (query) => {
     return () => {
       stale = true;
     };
-  }, [key, ticket]);
+  }, [key, ticket, tick]);
 
   return {
     data: result.data,
@@ -257,6 +259,7 @@ export const useSalesBreakdown = (query) => {
 // `enabled`, so charts that never draw stock don't ask for it.
 // include: 'inventory' adds reorder level sums and today's idle stock
 export const useClosingStock = (period, enabled = true, include = null) => {
+  const tick = useLiveTick();
   const key = enabled ? JSON.stringify({ ...periodQuery(period), ...(include ? { include } : {}) }) : null;
   const [result, setResult] = useState({ key: null, data: null });
 
@@ -271,12 +274,13 @@ export const useClosingStock = (period, enabled = true, include = null) => {
       .catch((error) => {
         if (stale) return;
         console.error('Error fetching closing stock:', error);
-        setResult({ key, data: null });
+        // A live reload that fails leaves the figures already shown
+        setResult((r) => (r.key === key ? r : { key, data: null }));
       });
     return () => {
       stale = true;
     };
-  }, [key]);
+  }, [key, tick]);
 
   // Only figures for the period asked for — never last period's
   return result.key === key ? result.data : null;

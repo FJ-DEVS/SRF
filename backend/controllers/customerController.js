@@ -61,7 +61,7 @@ const appUsersUpdate = async (list, current) => {
     if (pass && pass.length < 6) return { error: `Password for ${label} must be at least 6 characters` };
 
     const user = before
-      ? { _id: before._id, name, username, password: before.password, plainPassword: before.plainPassword }
+      ? { _id: before._id, name, username, password: before.password, plainPassword: before.plainPassword, lastSeenAt: before.lastSeenAt ?? null }
       : { name, username };
     if (pass) {
       user.password = await bcrypt.hash(pass, await bcrypt.genSalt(10));
@@ -121,6 +121,8 @@ exports.loginCustomer = async (req, res) => {
       });
     }
 
+    markSeen(customer._id, appUser._id);
+
     // `id` stays the customer — everything the customer may see or order is
     // keyed on it. `userId` is the one login, checked on every request (see
     // middleware/roleAuth.js) so taking it away signs out that phone alone.
@@ -163,8 +165,31 @@ exports.loginCustomer = async (req, res) => {
 };
 
 // The customer's own session check — 401s once the login is taken away
+// The app checks its session on every start and every return to the front —
+// a fair sign the login is in use
 exports.verifyCustomer = (req, res) => {
+  markSeen(req.user?.id, req.user?.userId || req.user?.id);
   res.status(200).json({ success: true, user: req.user });
+};
+
+// Note that a login used the app. At most one write an hour per login, and
+// never in the way of the request.
+const SEEN_EVERY_MS = 60 * 60 * 1000;
+const markSeen = (customerId, loginId) => {
+  if (!mongoose.Types.ObjectId.isValid(customerId) || !mongoose.Types.ObjectId.isValid(loginId)) return;
+  const now = new Date();
+  Customer.updateOne(
+    {
+      _id: customerId,
+      appUsers: {
+        $elemMatch: {
+          _id: new mongoose.Types.ObjectId(String(loginId)),
+          $or: [{ lastSeenAt: null }, { lastSeenAt: { $lt: new Date(now - SEEN_EVERY_MS) } }]
+        }
+      }
+    },
+    { $set: { 'appUsers.$.lastSeenAt': now } }
+  ).catch((error) => console.error('Mark customer login seen error:', error.message));
 };
 
 // Create customer
@@ -255,6 +280,20 @@ exports.getAllCustomers = async (req, res) => {
 
     if (paymentRating) {
       query.paymentRating = paymentRating;
+    }
+
+    // App use: 'active' — has at least one app login; 'none' — has none;
+    // 'unused' — has logins but none has opened the app for `days` (default 30)
+    const { appStatus } = req.query;
+    if (appStatus === 'active') {
+      query['appUsers.0'] = { $exists: true };
+    } else if (appStatus === 'none') {
+      query['appUsers.0'] = { $exists: false };
+    } else if (appStatus === 'unused') {
+      const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 1), 3650);
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      query['appUsers.0'] = { $exists: true };
+      query.appUsers = { $not: { $elemMatch: { lastSeenAt: { $gte: since } } } };
     }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);

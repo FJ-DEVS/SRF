@@ -138,7 +138,7 @@ const addTable = (doc, table, startY) => {
   // Columns whose cells are all figures are right-aligned, heading included
   const bodyCells = table.html
     ? [...(table.html.tBodies?.[0]?.rows || [])].map((r) => [...r.cells].map((c) => c.textContent))
-    : (table.body || []).map((r) => r.map((c) => String(c ?? '')));
+    : (table.body || []).map((r) => r.map((c) => String(c?.content ?? c ?? '')));
   const numericCols = new Set();
   for (let i = 1; i < columns; i += 1) {
     const values = bodyCells.map((r) => (r[i] || '').trim()).filter((v) => v && v !== '-' && v !== '—');

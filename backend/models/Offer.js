@@ -23,6 +23,15 @@ const offerItemSchema = new mongoose.Schema({
     type: Number,
     required: [true, 'Discount is required'],
     min: [0, 'Discount cannot be negative']
+  },
+  // Sheets the offer covers: the stock there was when the item was put on
+  // offer. Orders use it up oldest first; once it is gone the item is off the
+  // offer, even if new stock comes in. Null (offers that ended before this
+  // was kept): no limit.
+  stock: {
+    type: Number,
+    default: null,
+    min: [0, 'Offer stock cannot be negative']
   }
 }, { _id: false });
 

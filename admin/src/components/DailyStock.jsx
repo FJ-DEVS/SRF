@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { ArrowRight, CalendarDays, ChevronDown, FileSpreadsheet, Search, X } from 'lucide-react';
 import api from '../utils/api';
+import { useLiveTick } from '../utils/live';
 import { categoryLabel } from '../utils/categorySales';
 
 // Stock on a date — every item's closing stock as a day ended, like Tally's
@@ -21,18 +22,23 @@ const TYPE_TEXT = { 'sell order': 'Sale', 'purchase order': 'Purchase', 'return 
 
 // The orders behind one item's change between the two days
 const Movements = ({ item, from, to }) => {
+  const tick = useLiveTick();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
     let stale = false;
     api
       .get('/closing-stock/daily/movements', { params: { item: item.id, from, to } })
-      .then((res) => !stale && (res.data.success ? setData(res.data.data) : setError(res.data.message)))
+      .then((res) => {
+        if (stale) return;
+        setError(res.data.success ? '' : res.data.message);
+        if (res.data.success) setData(res.data.data);
+      })
       .catch((e) => !stale && setError(e.response?.data?.message || 'Could not load the orders'));
     return () => {
       stale = true;
     };
-  }, [item.id, from, to]);
+  }, [item.id, from, to, tick]);
 
   if (error) return <p className="text-[12px] text-rose-600">{error}</p>;
   if (!data) return <p className="text-[12px] text-slate-400">Loading orders…</p>;
@@ -97,6 +103,8 @@ const Movements = ({ item, from, to }) => {
 };
 
 const DailyStock = () => {
+  const tick = useLiveTick();
+  const loadedFor = useRef(null); // the days on screen
   const [date, setDate] = useState('');
   const [compare, setCompare] = useState('');
   const [data, setData] = useState(null);
@@ -113,22 +121,26 @@ const DailyStock = () => {
     const params = {};
     if (date) params.date = date;
     if (compare) params.compare = compare;
+    const wanted = JSON.stringify(params);
     api
       .get('/closing-stock/daily', { params })
       .then((res) => {
         if (stale) return;
         if (res.data.success) {
+          loadedFor.current = wanted;
           setData(res.data.data);
           setError(null);
         } else setError({ message: res.data.message });
       })
       .catch((e) => {
-        if (!stale) setError({ message: e.response?.data?.message || 'Could not load the daily stock', dates: e.response?.data?.dates });
+        // A live reload that fails leaves the figures already shown
+        if (stale || (tick && loadedFor.current === wanted)) return;
+        setError({ message: e.response?.data?.message || 'Could not load the daily stock', dates: e.response?.data?.dates });
       });
     return () => {
       stale = true;
     };
-  }, [date, compare, attempt]);
+  }, [date, compare, attempt, tick]);
 
   // A new filter or day starts the list again at the top, all rows closed
   const filterKey = JSON.stringify([search, category, changedOnly, date, compare]);

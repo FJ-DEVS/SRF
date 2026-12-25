@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Target, ChevronRight, ArrowUpRight } from 'lucide-react';
 import api from '../../utils/api';
+import { useLiveTick } from '../../utils/live';
 import PdfButton from '../PdfButton';
 import { downloadReportPdf } from '../../utils/reportPdf';
 import { categoryLabel } from '../../utils/categorySales';
@@ -26,6 +27,7 @@ const signed = (g) => `${g > 0 ? '+' : ''}${g}%`;
 
 // GET /orders/stats/sales-targets
 export const useSalesTargets = ({ month = '', salesman = '' } = {}) => {
+  const tick = useLiveTick();
   const key = JSON.stringify({ month, salesman });
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState({ key: null, data: null, error: null });
@@ -45,12 +47,12 @@ export const useSalesTargets = ({ month = '', salesman = '' } = {}) => {
       .catch((error) => {
         if (stale) return;
         console.error('Error fetching sales targets:', error);
-        setResult({ key, data: null, error: error.response?.data?.message || 'Could not load' });
+        setResult((r) => ({ key, data: r.key === key ? r.data : null, error: error.response?.data?.message || 'Could not load' }));
       });
     return () => {
       stale = true;
     };
-  }, [key, attempt]);
+  }, [key, attempt, tick]);
 
   return { ...(result.key === key ? result : { data: null, error: null }), retry: () => setAttempt((n) => n + 1) };
 };

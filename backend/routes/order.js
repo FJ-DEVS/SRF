@@ -33,17 +33,19 @@ const crmAuthMiddleware = roleAuth('crm');
 
 // Reports investors may read too — they see these and change nothing
 const reportAuthMiddleware = roleAuth('admin', 'investor');
+// The sales reports among them, which branch managers read as well
+const salesReportAuthMiddleware = roleAuth('admin', 'investor', 'branch_manager');
 
 // Dashboard stats - Admin, accounts manager and investor
 router.get('/stats', roleAuth('admin', 'accounts', 'investor'), orderController.getDashboardStats);
 
 // Billed sales by category, salesman or customer — the investor dashboard's charts
-router.get('/stats/sales-breakdown', reportAuthMiddleware, categorySalesController.getSalesBreakdown);
-router.get('/stats/customer-categories', reportAuthMiddleware, categorySalesController.getCustomerCategories);
+router.get('/stats/sales-breakdown', salesReportAuthMiddleware, categorySalesController.getSalesBreakdown);
+router.get('/stats/customer-categories', salesReportAuthMiddleware, categorySalesController.getCustomerCategories);
 // Today / this week / this month per category, over the top of those charts
-router.get('/stats/sales-snapshot', reportAuthMiddleware, categorySalesController.getSalesSnapshot);
+router.get('/stats/sales-snapshot', salesReportAuthMiddleware, categorySalesController.getSalesSnapshot);
 // Each category's and each salesman's sales target for a month, and how much is reached
-router.get('/stats/sales-targets', reportAuthMiddleware, categorySalesController.getSalesTargets);
+router.get('/stats/sales-targets', salesReportAuthMiddleware, categorySalesController.getSalesTargets);
 
 // Consolidation report - Admin and investor
 router.get('/consolidation', reportAuthMiddleware, orderController.getConsolidationReport);
@@ -54,6 +56,8 @@ router.get('/consolidation/salesmen', reportAuthMiddleware, orderController.getS
 router.get('/salesman/customer-categories', roleAuth('salesman'), categorySalesController.getCustomerCategories);
 // The signed-in salesman's own sales targets for a month, per category (before /salesman/:id)
 router.get('/salesman/sales-targets', roleAuth('salesman'), categorySalesController.getSalesTargets);
+// ...and what they sold today, this week and this month, per category (before /salesman/:id)
+router.get('/salesman/sales-snapshot', roleAuth('salesman'), categorySalesController.getSalesSnapshot);
 
 // App list/detail (same controller rules as GET / and GET /:id for role
 // salesman; customers see only the orders they placed themselves)

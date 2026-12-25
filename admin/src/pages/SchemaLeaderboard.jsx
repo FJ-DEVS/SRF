@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../utils/api';
+import { useLiveTick } from '../utils/live';
 import PageHeader from '../components/PageHeader';
 import FilterPanel from '../components/FilterPanel';
 import { formatDateTime } from '../utils/orderMath';
@@ -28,6 +29,8 @@ const rankBadge = (rank) => {
 };
 
 const SchemaLeaderboard = () => {
+  const tick = useLiveTick();
+  const shownFor = useRef(null); // the schema and salesman on screen
   const [searchParams, setSearchParams] = useSearchParams();
   const [schemas, setSchemas] = useState([]);
   const [salesmen, setSalesmen] = useState([]);
@@ -43,8 +46,12 @@ const SchemaLeaderboard = () => {
 
   useEffect(() => {
     if (selectedId) fetchLeaderboard(selectedId, selectedSalesman);
-    else setResult(null);
-  }, [selectedId, selectedSalesman]);
+    else {
+      shownFor.current = null;
+      setResult(null);
+      setLoading(false);
+    }
+  }, [selectedId, selectedSalesman, tick]);
 
   const fetchSchemas = async () => {
     try {
@@ -71,17 +78,22 @@ const SchemaLeaderboard = () => {
   };
 
   const fetchLeaderboard = async (id, salesman) => {
+    // A live reload of the same standings swaps them in place, no spinner
+    const wanted = `${id}|${salesman}`;
+    const reload = shownFor.current === wanted;
+    shownFor.current = wanted;
     try {
-      setLoading(true);
+      if (!reload) setLoading(true);
       const response = await api.get(`/schemas/${id}/leaderboard`, {
         params: salesman ? { salesman } : {}
       });
+      if (shownFor.current !== wanted) return; // another was picked meanwhile
       if (response.data.success) setResult(response.data.data);
     } catch (error) {
       console.error('Error fetching leaderboard:', error);
-      setResult(null);
+      if (!reload && shownFor.current === wanted) setResult(null);
     } finally {
-      setLoading(false);
+      if (shownFor.current === wanted) setLoading(false);
     }
   };
 

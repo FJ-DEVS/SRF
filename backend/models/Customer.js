@@ -25,6 +25,12 @@ const appUserSchema = new mongoose.Schema({
   plainPassword: {
     type: String,
     select: false
+  },
+  // When this login last signed in or opened the app (kept to the hour) —
+  // lets the admin spot logins nobody uses any more
+  lastSeenAt: {
+    type: Date,
+    default: null
   }
 });
 
